@@ -152,6 +152,42 @@ object ClassFinder {
         return emptyList()
     }
 
+    // ==================== 包名模式匹配 ====================
+
+    /**
+     * 包名模式匹配。
+     *
+     * 模式支持 `*` 通配符（如 `com.alibaba.*security*`），不要把 `*` 当字面量交给
+     * startsWith——那样永远匹配不到真实类名。
+     *
+     * 无通配符时退化为普通前缀匹配，保持原有语义。
+     *
+     * @return 无包名模式时一律返回 true（不过滤）
+     */
+    private fun matchesPackagePattern(className: String, pattern: String?): Boolean {
+        if (pattern == null) return true
+        if (!pattern.contains('*')) return className.startsWith(pattern)
+
+        // 拆成若干必须以固定顺序出现的片段，逐段向前推进
+        val segments = pattern.split('*').filter { it.isNotEmpty() }
+        if (segments.isEmpty()) return true
+
+        var cursor = 0
+        for (index in segments.indices) {
+            val segment = segments[index]
+            // 首个片段必须从头开始（包名模式是前缀语义）
+            if (index == 0) {
+                if (!className.startsWith(segment)) return false
+                cursor = segment.length
+                continue
+            }
+            val found = className.indexOf(segment, cursor)
+            if (found < 0) return false
+            cursor = found + segment.length
+        }
+        return true
+    }
+
     // ==================== 策略 1: 方法签名匹配 ====================
     // 最可靠的策略：R8 混淆改变类名但保留方法签名
 
@@ -165,7 +201,7 @@ object ClassFinder {
 
         for (clazz in classes) {
             // 包名过滤
-            if (packageNamePattern != null && !clazz.name.startsWith(packageNamePattern)) {
+            if (!matchesPackagePattern(clazz.name, packageNamePattern)) {
                 continue
             }
 
@@ -204,7 +240,7 @@ object ClassFinder {
 
         for (clazz in classes) {
             // 包名过滤
-            if (packageNamePattern != null && !clazz.name.startsWith(packageNamePattern)) {
+            if (!matchesPackagePattern(clazz.name, packageNamePattern)) {
                 continue
             }
 
@@ -241,7 +277,7 @@ object ClassFinder {
         packageNamePattern: String
     ): List<Class<*>> {
         val classes = getScannedClasses(classLoader)
-        return classes.filter { it.name.startsWith(packageNamePattern) }
+        return classes.filter { matchesPackagePattern(it.name, packageNamePattern) }
     }
 
     // ==================== 策略 4: JNI 方法特征匹配 ====================
@@ -255,7 +291,7 @@ object ClassFinder {
 
         for (clazz in classes) {
             // 包名过滤
-            if (packageNamePattern != null && !clazz.name.startsWith(packageNamePattern)) {
+            if (!matchesPackagePattern(clazz.name, packageNamePattern)) {
                 continue
             }
 
