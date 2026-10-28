@@ -575,6 +575,21 @@ class EmulatorHooks : HookEntry.HookHandler {
                                         val fakeBytes = fakeContent.toByteArray()
                                         System.arraycopy(fakeBytes, 0, bytes, 0, minOf(fakeBytes.size, bytes.size))
                                     }
+                                } else if (path == "/proc/net/route" || path == "/proc/net/arp") {
+                                    // NAT 网段与 QEMU 网卡 OUI 在这两个文件里（2026-10-28 实测：
+                                    // route 的 Destination=0002000A 即 10.0.2.0/24 小端 hex；
+                                    // arp 带 10.0.2.2 + 52:54:00 前缀 MAC）。
+                                    // 假值映射与 FakeDataProvider.scrubProcNetText 同源。
+                                    // 已知小瑕疵：假串更长时 read 返回的字节数不变，
+                                    // 超长部分（多为行尾换行）被截——route/arp 正文都很短，实测无影响。
+                                    val bytes = param.args[0] as? ByteArray ?: return
+                                    val content = String(bytes)
+                                    val scrubbed = com.dingtalk.helper.xposed.data.FakeDataProvider
+                                        .scrubProcNetText(content)
+                                    if (scrubbed != content) {
+                                        val fakeBytes = scrubbed.toByteArray()
+                                        System.arraycopy(fakeBytes, 0, bytes, 0, minOf(fakeBytes.size, bytes.size))
+                                    }
                                 }
                             } catch (_: Exception) {}
                         }

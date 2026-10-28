@@ -4,17 +4,21 @@ import android.content.ContentResolver
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.LinkAddress
+import android.net.LinkProperties
 import android.net.NetworkInfo
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import com.dingtalk.helper.utils.ConfigManager
 import com.dingtalk.helper.xposed.HookEntry
+import com.dingtalk.helper.xposed.data.FakeDataProvider
 import com.dingtalk.helper.xposed.utils.Constants
 import com.dingtalk.helper.xposed.utils.HookUtils
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
+import java.net.InetAddress
 import java.net.NetworkInterface
 
 /**
@@ -173,6 +177,10 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
             hookSettingsEnhanced(lpparam)
             hookNetworkInterfaces(lpparam)
             hookWifiInfo(lpparam)
+            hookWifiIpMethod(lpparam)
+            hookInetAddress(lpparam)
+            hookNetworkInterfaceAddresses(lpparam)
+            hookLinkProperties(lpparam)
             hookConnectivityInfo(lpparam)
             hookRunningProcesses(lpparam)
             hookRuntimeExecForProc(lpparam)
@@ -606,15 +614,16 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         val wifiInfo = param.result as? WifiInfo ?: return
 
-                        // 如果启用了 WiFi 伪装，确保 IP 地址合理
+                        // 如果启用了 WiFi 伪装，确保 IP 地址合理（读**原始字段**再映射：
+                        // getter 已被 hook，经 getter 读会拿到假值导致重复映射歧义）
                         if (ConfigManager.isFakeWifiEnabled()) {
-                            // 设置合理的 IP 地址（避免模拟器默认的 10.0.2.15）
-                            val ip = wifiInfo.ipAddress
-                            if (ip == 0x0F02000A) { // 10.0.2.15
-                                // 生成一个合理的内网 IP
-                                val fakeIp = (192 shl 24) or (168 shl 16) or (1 shl 8) or 100
-                                XposedHelpers.setIntField(wifiInfo, "mIpAddress", fakeIp)
-                            }
+                            try {
+                                val rawIp = XposedHelpers.getIntField(wifiInfo, "mIpAddress")
+                                val mapped = FakeDataProvider.fakeIpIntFor(rawIp)
+                                if (mapped != rawIp) {
+                                    XposedHelpers.setIntField(wifiInfo, "mIpAddress", mapped)
+                                }
+                            } catch (_: Exception) {}
                         }
 
                         // 隐藏异常的 linkSpeed（模拟器可能返回 0）
@@ -628,6 +637,166 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
             HookUtils.log("$TAG: WifiManager Hook 完成")
         } catch (e: Exception) {
             HookUtils.log("$TAG: WifiManager Hook 失败: ${e.message}")
+        }
+    }
+
+    /**
+     * Hook WifiInfo.getIpAddress()（方法级）
+     * 覆盖「App 缓存 WifiInfo 对象后直接调 getter」的路径——字段级改不到那条路。
+     * 2026-10-28 预实测：这是钉钉读 IP 的主路径。编码走 FakeDataProvider
+     * （小端换算在那里定稿；之前本文件用 (192 shl 24) or ... 大端拼法，
+     * 小端解码是 100.1.168.192，属实现 bug，一并修掉）。
+     */
+    private fun hookWifiIpMethod(lpparam: XC_LoadPackage.LoadPackageParam) {
+        try {
+            XposedHelpers.findAndHookMethod(
+                WifiInfo::class.java, "getIpAddress",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val ip = param.result as? Int ?: return
+                        param.result = FakeDataProvider.fakeIpIntFor(ip)
+                    }
+                }
+            )
+            HookUtils.log("$TAG: WifiInfo.getIpAddress Hook 完成")
+        } catch (e: Exception) {
+            HookUtils.log("$TAG: WifiInfo.getIpAddress Hook 失败: ${e.message}")
+        }
+    }
+
+    /**
+     * Hook InetAddress.getHostAddress() / getLocalHost()
+     * 预实测（2026-10-28）：getHostAddress 字符串层可拦。早前「拦不到」是误判——
+     * 第二个调试 session attach 同一进程会把第一个的 hook 顶掉，跨 session 读数不作数。
+     */
+    private fun hookInetAddress(lpparam: XC_LoadPackage.LoadPackageParam) {
+        try {
+            XposedHelpers.findAndHookMethod(
+                InetAddress::class.java, "getHostAddress",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val s = param.result as? String ?: return
+                        FakeDataProvider.fakeIpStringFor(s)?.let { param.result = it }
+                    }
+                }
+            )
+            XposedHelpers.findAndHookMethod(
+                InetAddress::class.java, "getLocalHost",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val addr = param.result as? InetAddress ?: return
+                        val kind = FakeDataProvider.emulatorKindOfAddress(addr.address) ?: return
+                        param.result = InetAddress.getByAddress(FakeDataProvider.fakeBytesFor(kind))
+                    }
+                }
+            )
+            HookUtils.log("$TAG: InetAddress Hook 完成")
+        } catch (e: Exception) {
+            HookUtils.log("$TAG: InetAddress Hook 失败: ${e.message}")
+        }
+    }
+
+    /**
+     * Hook NetworkInterface.getInetAddresses()（对象层替换）
+     * 与 getHostAddress 字符串层是双保险：有的调用方拿 InetAddress 对象继续往下传
+     * （比如喂给自己的 socket 逻辑），只改字符串不够，元素对象本身也要是假值。
+     * 2026-10-28 预实测 B 路：替换后 wlan0 枚举值 = 192.168.1.100。
+     *
+     * 注：getInterfaceAddresses() 在本机 MuMu ART 上调用即抛（Frida/Xposed 包装同样报错），
+     * 属 ROM 未完整实现；hook 装上作目标 ROM 兜底，失败不阻断其余注入。
+     */
+    private fun hookNetworkInterfaceAddresses(lpparam: XC_LoadPackage.LoadPackageParam) {
+        try {
+            XposedHelpers.findAndHookMethod(
+                NetworkInterface::class.java, "getInetAddresses",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val en = param.result as? java.util.Enumeration<*> ?: return
+                        val list = java.util.Collections.list(en).map { el ->
+                            val addr = el as? InetAddress ?: return@map el
+                            // 用字节判定（getAddress()），不受本模块 getHostAddress hook 串扰
+                            val kind = FakeDataProvider.emulatorKindOfAddress(addr.address)
+                                ?: return@map addr
+                            InetAddress.getByAddress(FakeDataProvider.fakeBytesFor(kind))
+                        }
+                        param.result = java.util.Collections.enumeration(list)
+                    }
+                }
+            )
+        } catch (e: Exception) {
+            HookUtils.log("$TAG: NetworkInterface.getInetAddresses Hook 失败: ${e.message}")
+        }
+        try {
+            XposedHelpers.findAndHookMethod(
+                NetworkInterface::class.java, "getInterfaceAddresses",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val list = param.result as? List<*> ?: return
+                        // java.net.InterfaceAddress 构造函数 package-private，反射改 address 字段
+                        val out = list.map { el ->
+                            val ia = el ?: return@map el
+                            try {
+                                val addrField = ia.javaClass.getDeclaredField("address")
+                                    .apply { isAccessible = true }
+                                val cur = addrField.get(ia) as? InetAddress ?: return@map ia
+                                val kind = FakeDataProvider.emulatorKindOfAddress(cur.address)
+                                    ?: return@map ia
+                                addrField.set(ia, InetAddress.getByAddress(FakeDataProvider.fakeBytesFor(kind)))
+                                ia
+                            } catch (_: Exception) { ia }
+                        }
+                        param.result = out
+                    }
+                }
+            )
+        } catch (_: Exception) {
+            // 该 ROM 未实现此方法时正常失败，不影响其它 hook
+        }
+        HookUtils.log("$TAG: NetworkInterface 地址 Hook 完成")
+    }
+
+    /**
+     * Hook LinkProperties.getLinkAddresses()
+     * ConnectivityManager 这条取 IP 的路预实测（2026-10-28 E 路）实测会漏 10.0.2.15/24，
+     * 替换后 = 192.168.1.100/24。LinkAddress 的 (InetAddress,int) 构造在 compile SDK
+     * stub 里不可见（实际 framework 有），反射构造；
+     * prefixLength 直接取属性（是原始 int，反射调 intValue() 会报错——预实测踩过）。
+     */
+    private fun hookLinkProperties(lpparam: XC_LoadPackage.LoadPackageParam) {
+        try {
+            XposedHelpers.findAndHookMethod(
+                LinkProperties::class.java, "getLinkAddresses",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val list = param.result as? List<*> ?: return
+                        val ctor = try {
+                            LinkAddress::class.java.getDeclaredConstructor(
+                                InetAddress::class.java, Int::class.javaPrimitiveType
+                            ).apply { isAccessible = true }
+                        } catch (_: Exception) {
+                            null
+                        }
+                        val out = list.map { el ->
+                            val la = el as? LinkAddress ?: return@map el
+                            val kind = FakeDataProvider.emulatorKindOfAddress(la.address?.address)
+                                ?: return@map la
+                            val fake = try {
+                                ctor?.newInstance(
+                                    InetAddress.getByAddress(FakeDataProvider.fakeBytesFor(kind)),
+                                    la.prefixLength
+                                )
+                            } catch (_: Exception) {
+                                null
+                            }
+                            fake ?: la
+                        }
+                        param.result = out
+                    }
+                }
+            )
+            HookUtils.log("$TAG: LinkProperties Hook 完成")
+        } catch (e: Exception) {
+            HookUtils.log("$TAG: LinkProperties Hook 失败: ${e.message}")
         }
     }
 

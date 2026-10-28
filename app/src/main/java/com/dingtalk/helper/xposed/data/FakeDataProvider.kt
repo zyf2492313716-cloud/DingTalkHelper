@@ -479,6 +479,76 @@ object FakeDataProvider {
         )
     }
 
+    // ==================== IP 遮蔽（2026-10-28 实测定稿） ====================
+    //
+    // WifiInfo.getIpAddress() 的 int 是**小端 IPv4**：低位字节是地址第一段。
+    // 本机实测基准：10.0.2.15 = 0x0F02000A = 251789322。
+    // 之前的坑：AdvancedAntiDetectionHooks 用 (192 shl 24) or ... 大端直接拼，
+    // 小端解码出来是 100.1.168.192；另一版 0x0101A8C0 解码是 192.168.1.1（网关），
+    // 拿它当主机地址会让「手机 IP == 网关 IP」，制造新的矛盾。换算必须走这里。
+
+    fun ipToIntLittleEndian(ip: String): Int {
+        val p = ip.split('.')
+        require(p.size == 4) { "dotted-quad expected: $ip" }
+        val b = p.map { it.toInt() }
+        return (b[0] and 0xFF) or ((b[1] and 0xFF) shl 8) or ((b[2] and 0xFF) shl 16) or ((b[3] and 0xFF) shl 24)
+    }
+
+    fun intToIpLittleEndian(value: Int): String {
+        return "${value and 0xFF}.${(value shr 8) and 0xFF}.${(value shr 16) and 0xFF}.${(value ushr 24) and 0xFF}"
+    }
+
+    /** 已知模拟器地址 → 假值；其余原样返回（幂等：假值不在映射内）。 */
+    fun fakeIpIntFor(originalIpInt: Int): Int {
+        return when (originalIpInt) {
+            ipToIntLittleEndian(Constants.EMULATOR_IP_DEFAULT) -> ipToIntLittleEndian(Constants.FAKE_IP_HOST)      // 10.0.2.15 -> 192.168.1.100
+            ipToIntLittleEndian(Constants.EMULATOR_GATEWAY_DEFAULT) -> ipToIntLittleEndian(Constants.FAKE_IP_GATEWAY) // 10.0.2.2 -> 192.168.1.1
+            ipToIntLittleEndian(Constants.EMULATOR_DNS_DEFAULT) -> ipToIntLittleEndian(Constants.FAKE_IP_GATEWAY)     // 10.0.2.3 -> 192.168.1.1
+            else -> originalIpInt
+        }
+    }
+
+    fun fakeIpStringFor(original: String?): String? {
+        if (original == null) return null
+        return when (original) {
+            Constants.EMULATOR_IP_DEFAULT -> Constants.FAKE_IP_HOST
+            Constants.EMULATOR_GATEWAY_DEFAULT, Constants.EMULATOR_DNS_DEFAULT -> Constants.FAKE_IP_GATEWAY
+            else -> original
+        }
+    }
+
+    /** 字节判定（点分串第一字节 ==10 且网段 10.0.2.x）。不受 getHostAddress hook 串扰。 */
+    fun emulatorKindOfAddress(bytes: ByteArray?): String? {
+        if (bytes == null || bytes.size != 4) return null
+        if ((bytes[0].toInt() and 0xFF) != 10 || (bytes[1].toInt() and 0xFF) != 0 || (bytes[2].toInt() and 0xFF) != 2) return null
+        return when (bytes[3].toInt() and 0xFF) {
+            15 -> "host"
+            2, 3 -> "gw"
+            else -> null
+        }
+    }
+
+    fun fakeBytesFor(kind: String): ByteArray {
+        val ip = if (kind == "host") Constants.FAKE_IP_HOST else Constants.FAKE_IP_GATEWAY
+        return ip.split('.').map { it.toInt().toByte() }.toByteArray()
+    }
+
+    /** /proc/net/route|arp 文本级替换（route 的 Destination 是 10.0.2.0 网段小端 hex；arp 带 QEMU OUI）。 */
+    fun scrubProcNetText(content: String): String {
+        if (!content.contains(Constants.EMULATOR_IP_DEFAULT) &&
+            !content.contains(Constants.EMULATOR_GATEWAY_DEFAULT) &&
+            !content.contains(Constants.EMULATOR_DNS_DEFAULT) &&
+            !content.contains(Constants.EMULATOR_ROUTE_DEST) &&
+            !content.contains(Constants.EMULATOR_MAC_OUI)
+        ) return content
+        return content
+            .replace(Constants.EMULATOR_IP_DEFAULT, Constants.FAKE_IP_HOST)
+            .replace(Constants.EMULATOR_GATEWAY_DEFAULT, Constants.FAKE_IP_GATEWAY)
+            .replace(Constants.EMULATOR_DNS_DEFAULT, Constants.FAKE_IP_GATEWAY)
+            .replace(Constants.EMULATOR_ROUTE_DEST, Constants.FAKE_ROUTE_DEST)
+            .replace(Constants.EMULATOR_MAC_OUI, Constants.FAKE_MAC_OUI)
+    }
+
     // ==================== 全局重置 ====================
 
     fun reset() {

@@ -362,4 +362,18 @@ object Constants {
     const val EMULATOR_IP_DEFAULT = "10.0.2.15"
     const val EMULATOR_DNS_DEFAULT = "10.0.2.3"
     const val EMULATOR_GATEWAY_DEFAULT = "10.0.2.2"
+
+    // IP 遮蔽档（2026-10-28 实测定稿，与 supervisor 侧 mask_app3.py 同源）：
+    // 宿主 NAT 网段是 10.0.2.0/24（VBox 硬编码，guest 层改不掉），只能 App 层换。
+    // 家用 WiFi 语义：host 192.168.1.100、网关/DNS 192.168.1.1。
+    // 注意 WifiInfo.getIpAddress() 的 int 是**小端 IPv4**（低位第一字节）：
+    // 10.0.2.15 = 0x0F02000A = 251789322（实测），192.168.1.100 = 0x6401A8C0 = 1677830336。
+    const val FAKE_IP_HOST = "192.168.1.100"
+    const val FAKE_IP_GATEWAY = "192.168.1.1"
+    // QEMU 虚拟网卡 OUI 前缀 → 华为家用路由 OUI（arp 表里两处一起换）
+    const val EMULATOR_MAC_OUI = "52:54:00"
+    const val FAKE_MAC_OUI = "00:e0:fc"
+    // /proc/net/route 里 10.0.2.0 网段的小端十六进制写法（Destination 列）
+    const val EMULATOR_ROUTE_DEST = "0002000A"
+    const val FAKE_ROUTE_DEST = "0001A8C0"
 }
