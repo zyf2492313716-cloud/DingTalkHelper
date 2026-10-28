@@ -367,7 +367,7 @@ class DeepHidingHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             // Hook ActivityManager.getRunningAppProcesses - 过滤 Magisk 进程
             try {
@@ -380,13 +380,13 @@ class DeepHidingHooks : HookEntry.HookHandler {
                             param.result = processes.filter { proc ->
                                 val processName = try {
                                     XposedHelpers.getObjectField(proc, "processName") as? String ?: ""
-                                } catch (_: Exception) { "" }
+                                } catch (_: Throwable) { "" }
                                 !processName.lowercase().contains("magisk")
                             }
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.log("$TAG: Magisk 隐藏完成")
         } catch (e: Exception) {
@@ -421,7 +421,7 @@ class DeepHidingHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             // Hook Debug.getGlobalDebugger()
             try {
@@ -433,7 +433,7 @@ class DeepHidingHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.log("$TAG: Debug 检测隐藏完成")
         } catch (e: Exception) {

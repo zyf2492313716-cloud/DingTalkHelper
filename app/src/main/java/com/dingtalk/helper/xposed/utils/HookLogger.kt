@@ -42,7 +42,7 @@ object HookLogger {
     /**
      * 记录 Hook 失败（带异常）
      */
-    fun logFailure(moduleName: String, exception: Exception) {
+    fun logFailure(moduleName: String, exception: Throwable) {
         log(Level.ERROR, moduleName, "Hook 失败: ${exception.message}", exception)
     }
 
@@ -56,7 +56,7 @@ object HookLogger {
     /**
      * 记录 Hook 失败（带消息和异常）
      */
-    fun logFailure(moduleName: String, message: String, exception: Exception) {
+    fun logFailure(moduleName: String, message: String, exception: Throwable) {
         log(Level.ERROR, moduleName, message, exception)
     }
 
@@ -95,7 +95,7 @@ object HookLogger {
     /**
      * 核心日志方法
      */
-    private fun log(level: Level, tag: String, message: String, exception: Exception? = null) {
+    private fun log(level: Level, tag: String, message: String, exception: Throwable? = null) {
         val entry = LogEntry(
             timestamp = System.currentTimeMillis(),
             level = level,

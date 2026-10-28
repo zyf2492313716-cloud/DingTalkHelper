@@ -21,6 +21,7 @@ object ConfigManager {
 
     private var prefs: SharedPreferences? = null
     @Volatile private var isInitialized = false
+    @Volatile private var warnedNotInitialized = false
     private val lock = Any()
 
     // 配置缓存，减少 SharedPreferences 访问（线程安全）
@@ -48,17 +49,40 @@ object ConfigManager {
 
     /**
      * 检查是否已初始化
+     *
+     * 2026-10-28 实测改动：原来这里 throw，导致「配置目录不可用」时
+     * 任何一次 getter 调用都会把注入流程整个带崩（LSPatch 内嵌注入实测：
+     * 日志只剩一行"初始化失败"，一条 hook 都没装）。
+     * 改成**只警告不抛**：盘上配置拿不到就跑默认值，读写都走 null-safe，功能降级但不死。
      */
     private fun checkInit() {
         if (!isInitialized) {
-            throw IllegalStateException("ConfigManager 未初始化，请先调用 init()")
+            if (!warnedNotInitialized) {
+                warnedNotInitialized = true
+                android.util.Log.w(
+                    "DingTalkHelper",
+                    "ConfigManager 未初始化，配置读写按默认值处理（不影响 hook 注入）"
+                )
+            }
         }
     }
 
+    /** 配置是否可用（供 HookEntry 判断是否能用 isEnabled 开关） */
+    fun isInitialized(): Boolean = isInitialized
+
     // ==================== 模块启用状态 ====================
 
+    /**
+     * 模块是否启用。
+     *
+     * 2026-10-28 改动：配置不可用（如 LSPatch 内嵌注入、没有模块 UI 写过 prefs）时
+     * 原来返回默认值 false → 直接跳过全部注入，实测"白装"。
+     * 现在：配置层不可用时按**默认启用**处理（并为各个子开关提供同样的默认值兜底），
+     * 保证「装上了就能生效」；配置可用时仍严格听用户的开关。
+     */
     fun isEnabled(): Boolean {
-        return getCachedBoolean(Constants.KEY_ENABLED, false)
+        if (!isInitialized) return true
+        return getCachedBoolean(Constants.KEY_ENABLED, true)
     }
 
     fun setEnabled(enabled: Boolean) {
@@ -68,7 +92,9 @@ object ConfigManager {
     // ==================== 位置配置 ====================
 
     fun isFakeLocationEnabled(): Boolean {
-        return getCachedBoolean(Constants.KEY_FAKE_LOCATION_ENABLED, false)
+        // 配置不可用时按"开启"处理：内嵌注入（LSPatch）下没有模块 UI 写配置，
+        // 否则整个遮蔽链路一条 hook 都不会生效（2026-10-28 实测踩过）
+        return cachedBooleanOr(Constants.KEY_FAKE_LOCATION_ENABLED, false, true)
     }
 
     fun getLatitude(): Double {
@@ -111,7 +137,9 @@ object ConfigManager {
     // ==================== WiFi 配置 ====================
 
     fun isFakeWifiEnabled(): Boolean {
-        return getCachedBoolean(Constants.KEY_FAKE_WIFI_ENABLED, false)
+        // 配置不可用时按"开启"处理：内嵌注入（LSPatch）下没有模块 UI 写配置，
+        // 否则整个遮蔽链路一条 hook 都不会生效（2026-10-28 实测踩过）
+        return cachedBooleanOr(Constants.KEY_FAKE_WIFI_ENABLED, false, true)
     }
 
     fun getWifiSSID(): String {
@@ -139,7 +167,9 @@ object ConfigManager {
     // ==================== 基站配置 ====================
 
     fun isFakeCellEnabled(): Boolean {
-        return getCachedBoolean(Constants.KEY_FAKE_CELL_ENABLED, false)
+        // 配置不可用时按"开启"处理：内嵌注入（LSPatch）下没有模块 UI 写配置，
+        // 否则整个遮蔽链路一条 hook 都不会生效（2026-10-28 实测踩过）
+        return cachedBooleanOr(Constants.KEY_FAKE_CELL_ENABLED, false, true)
     }
 
     fun getCellId(): Int {
@@ -323,6 +353,15 @@ object ConfigManager {
     }
 
     // ==================== 缓存操作 ====================
+
+    /**
+     * 配置不可用（isInitialized=false）时的布尔开关取值：
+     * 返回 degradedDefault（遮蔽类开关传 true，保证内嵌注入下 hook 仍然生效）。
+     */
+    private fun cachedBooleanOr(key: String, defaultValue: Boolean, degradedDefault: Boolean): Boolean {
+        if (!isInitialized) return degradedDefault
+        return getCachedBoolean(key, defaultValue)
+    }
 
     private fun getCachedBoolean(key: String, defaultValue: Boolean): Boolean {
         checkInit()

@@ -89,7 +89,7 @@ class NmeaHooks : HookEntry.HookHandler {
                     sentences.forEach { sentence ->
                         callback(sentence, timestamp)
                     }
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     HookLogger.logDebug(TAG, "定时 NMEA 更新失败: ${e.message}")
                 }
             }
@@ -107,13 +107,23 @@ class NmeaHooks : HookEntry.HookHandler {
 
         val locationManagerClass = try {
             XposedHelpers.findClass("android.location.LocationManager", lpparam.classLoader)
-        } catch (e: ClassNotFoundException) {
+        } catch (e: Throwable) {
             HookLogger.logFailure(TAG, "LocationManager 类不存在")
             return
         }
 
-        hookRegisterGnssNmeaCallback(locationManagerClass, lpparam)
-        hookOnNmeaReceived(lpparam)
+        // 分段独立兜底：ClassNotFoundError 是 Error 不是 ClassNotFoundException，
+        // 原来一段抛异常整个 NmeaHooks 就废了（2026-10-28 LSPatch 实测）
+        try {
+            hookRegisterGnssNmeaCallback(locationManagerClass, lpparam)
+        } catch (e: Throwable) {
+            HookLogger.logFailure(TAG, "registerGnssNmeaCallback 跳过: ${e.javaClass.simpleName}")
+        }
+        try {
+            hookOnNmeaReceived(lpparam)
+        } catch (e: Throwable) {
+            HookLogger.logFailure(TAG, "onNmeaReceived 跳过: ${e.javaClass.simpleName}")
+        }
 
         HookLogger.logSuccess(TAG)
     }
@@ -170,7 +180,7 @@ class NmeaHooks : HookEntry.HookHandler {
             HookLogger.logSuccess("registerGnssNmeaCallback(Listener, Handler)")
         } catch (e: NoSuchMethodError) {
             HookLogger.logFailure("registerGnssNmeaCallback(Listener, Handler)", "方法不存在: ${e.message}")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("registerGnssNmeaCallback(Listener, Handler)", "Hook 失败", e)
         }
 
@@ -212,7 +222,7 @@ class NmeaHooks : HookEntry.HookHandler {
                 HookLogger.logSuccess("registerGnssNmeaCallback(Executor, Listener)")
             } catch (e: NoSuchMethodError) {
                 HookLogger.logFailure("registerGnssNmeaCallback(Executor, Listener)", "方法不存在: ${e.message}")
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookLogger.logFailure("registerGnssNmeaCallback(Executor, Listener)", "Hook 失败", e)
             }
         }
@@ -239,11 +249,11 @@ class NmeaHooks : HookEntry.HookHandler {
                 }
             )
             HookLogger.logSuccess("unregisterGnssNmeaCallback")
-        } catch (e: ClassNotFoundException) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("unregisterGnssNmeaCallback", "类不存在: ${e.message}")
         } catch (e: NoSuchMethodError) {
             HookLogger.logFailure("unregisterGnssNmeaCallback", "方法不存在: ${e.message}")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("unregisterGnssNmeaCallback", "未知错误", e)
         }
     }
@@ -295,13 +305,13 @@ class NmeaHooks : HookEntry.HookHandler {
 
             HookLogger.logSuccess("GnssNmeaListener.onNmeaReceived")
 
-        } catch (e: ClassNotFoundException) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("GnssNmeaListener.onNmeaReceived", "类不存在 (API < 24)")
 
         } catch (e: NoSuchMethodError) {
             HookLogger.logFailure("GnssNmeaListener.onNmeaReceived", "方法不存在: ${e.message}")
 
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("GnssNmeaListener.onNmeaReceived", "未知错误", e)
         }
     }
@@ -317,7 +327,7 @@ class NmeaHooks : HookEntry.HookHandler {
             sentences.forEach { sentence ->
                 invokeOnNmeaReceived(listener, timestamp, sentence.trimEnd('\r', '\n'))
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logDebug(TAG, "发送 NMEA 数据失败: ${e.message}")
         }
     }
@@ -342,10 +352,10 @@ class NmeaHooks : HookEntry.HookHandler {
                     String::class.java
                 )
                 method.invoke(listener, timestamp, nmea)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookLogger.logDebug(TAG, "invokeOnNmeaReceived 失败: ${e.message}")
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logDebug(TAG, "invokeOnNmeaReceived 失败: ${e.message}")
         }
     }

@@ -535,17 +535,21 @@ object FakeDataProvider {
 
     /** /proc/net/route|arp 文本级替换（route 的 Destination 是 10.0.2.0 网段小端 hex；arp 带 QEMU OUI）。 */
     fun scrubProcNetText(content: String): String {
-        if (!content.contains(Constants.EMULATOR_IP_DEFAULT) &&
-            !content.contains(Constants.EMULATOR_GATEWAY_DEFAULT) &&
-            !content.contains(Constants.EMULATOR_DNS_DEFAULT) &&
-            !content.contains(Constants.EMULATOR_ROUTE_DEST) &&
-            !content.contains(Constants.EMULATOR_MAC_OUI)
-        ) return content
+        val needles = listOf(
+            Constants.EMULATOR_IP_DEFAULT, Constants.EMULATOR_GATEWAY_DEFAULT,
+            Constants.EMULATOR_DNS_DEFAULT, Constants.EMULATOR_ROUTE_DEST,
+            Constants.EMULATOR_HOST_HEX_LE, Constants.EMULATOR_GW_HEX_LE,
+            Constants.EMULATOR_DNS_HEX_LE, Constants.EMULATOR_MAC_OUI
+        )
+        if (needles.none { content.contains(it) }) return content
         return content
             .replace(Constants.EMULATOR_IP_DEFAULT, Constants.FAKE_IP_HOST)
             .replace(Constants.EMULATOR_GATEWAY_DEFAULT, Constants.FAKE_IP_GATEWAY)
             .replace(Constants.EMULATOR_DNS_DEFAULT, Constants.FAKE_IP_GATEWAY)
             .replace(Constants.EMULATOR_ROUTE_DEST, Constants.FAKE_ROUTE_DEST)
+            .replace(Constants.EMULATOR_HOST_HEX_LE, Constants.FAKE_HOST_HEX_LE)
+            .replace(Constants.EMULATOR_GW_HEX_LE, Constants.FAKE_GW_HEX_LE)
+            .replace(Constants.EMULATOR_DNS_HEX_LE, Constants.FAKE_GW_HEX_LE)
             .replace(Constants.EMULATOR_MAC_OUI, Constants.FAKE_MAC_OUI)
     }
 

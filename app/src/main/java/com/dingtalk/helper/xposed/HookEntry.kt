@@ -90,9 +90,11 @@ class HookEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
                 handler.hook(lpparam)
                 hookSuccessCount++
                 HookLogger.logSuccess(name)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // 必须捕获 Throwable：NoSuchMethodError / NoClassDefFoundError 是 Error 不是 Exception，
+                // 实测（2026-10-28 LSPatch）一个 handler 抛 Error 会把后续所有 hook 一起带走
                 hookFailCount++
-                HookUtils.log("$TAG: $name 加载失败: ${e.message}")
+                HookUtils.log("$TAG: $name 加载失败: ${e}")
                 if (Constants.DEBUG_MODE) {
                     e.printStackTrace()
                 }
@@ -137,9 +139,10 @@ class HookEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     handler.hook(lpparam)
                     synchronized(this) { hookSuccessCount++ }
                     HookLogger.logSuccess(name)
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
+                    // 同上：Error 也要接住，否则单个 handler 崩掉整批
                     synchronized(this) { hookFailCount++ }
-                    HookUtils.log("$TAG: $name 加载失败: ${e.message}")
+                    HookUtils.log("$TAG: $name 加载失败: ${e}")
                     if (Constants.DEBUG_MODE) {
                         e.printStackTrace()
                     }
@@ -155,9 +158,10 @@ class HookEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     handler.hook(lpparam)
                     synchronized(this) { hookSuccessCount++ }
                     HookLogger.logSuccess(name)
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
+                    // 同上：Error 也要接住，否则单个 handler 崩掉整批
                     synchronized(this) { hookFailCount++ }
-                    HookUtils.log("$TAG: $name 加载失败: ${e.message}")
+                    HookUtils.log("$TAG: $name 加载失败: ${e}")
                     if (Constants.DEBUG_MODE) {
                         e.printStackTrace()
                     }
@@ -173,9 +177,10 @@ class HookEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     handler.hook(lpparam)
                     synchronized(this) { hookSuccessCount++ }
                     HookLogger.logSuccess(name)
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
+                    // 同上：Error 也要接住，否则单个 handler 崩掉整批
                     synchronized(this) { hookFailCount++ }
-                    HookUtils.log("$TAG: $name 加载失败: ${e.message}")
+                    HookUtils.log("$TAG: $name 加载失败: ${e}")
                     if (Constants.DEBUG_MODE) {
                         e.printStackTrace()
                     }
@@ -191,22 +196,58 @@ class HookEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
         HookUtils.log("$TAG: 所有 Hook 已注入完成 (耗时 ${duration}ms)")
     }
 
+    /**
+     * 初始化模块上下文。
+     *
+     * 2026-10-28 实测（LSPatch 内嵌注入）暴露两个问题，这里一并修掉：
+     * 1. 原实现只拿 ActivityThread.getSystemContext()——那是包名 "android" 的系统上下文，
+     *    getSharedPreferences 会报 `No data directory found for package android`。
+     *    改为优先取**目标 App 自己的 Context**（AndroidAppHelper.currentApplication()，
+     *    LSPosed/LSPatch 下都可用），兜底才回退 system context 并用 createPackageContext 切包。
+     * 2. 原实现初始化失败会 throw，直接把整个注入流程带崩（日志里只剩"初始化失败"，
+     *    一条 hook 都没装）。改成失败不阻断：配置读不出来时按默认值继续注入。
+     */
     private fun initModuleContext(lpparam: XC_LoadPackage.LoadPackageParam) {
+        var ctx: Context? = null
+
+        // 1) 目标 App 的 Application（内嵌注入时它就是当前进程的 context）
         try {
-            val activityThread = XposedHelpers.callStaticMethod(
-                XposedHelpers.findClass("android.app.ActivityThread", lpparam.classLoader),
-                "currentActivityThread"
-            )
+            val helperClass = XposedHelpers.findClass("android.app.AndroidAppHelper", lpparam.classLoader)
+            ctx = XposedHelpers.callStaticMethod(helperClass, "currentApplication") as? Context
+        } catch (_: Throwable) {
+            // 经典 Xposed（非 LSPosed）没有 AndroidAppHelper，走下面的兜底
+        }
 
-            val context = XposedHelpers.callMethod(activityThread, "getSystemContext") as Context
-            moduleContext = context
+        // 2) system context + createPackageContext 切到钉钉包
+        if (ctx == null) {
+            try {
+                val activityThread = XposedHelpers.callStaticMethod(
+                    XposedHelpers.findClass("android.app.ActivityThread", lpparam.classLoader),
+                    "currentActivityThread"
+                )
+                val system = XposedHelpers.callMethod(activityThread, "getSystemContext") as? Context
+                ctx = try {
+                    system?.createPackageContext(lpparam.packageName, Context.CONTEXT_IGNORE_SECURITY)
+                } catch (_: Throwable) {
+                    system
+                }
+            } catch (_: Throwable) {
+            }
+        }
 
-            ConfigManager.init(context)
+        moduleContext = ctx
 
-            HookUtils.log("$TAG: 模块上下文初始化成功")
+        if (ctx == null) {
+            HookUtils.log("$TAG: 模块上下文获取失败，配置将使用默认值（不阻断注入）")
+            return
+        }
+
+        try {
+            ConfigManager.init(ctx)
+            HookUtils.log("$TAG: 模块上下文初始化成功（pkg=${ctx.packageName}）")
         } catch (e: Exception) {
-            HookUtils.log("$TAG: 模块上下文初始化失败: ${e.message}")
-            throw e
+            // 关键：不抛。否则一条 hook 都装不上（实测就是这个后果）
+            HookUtils.log("$TAG: 配置初始化失败，按默认值继续注入: ${e.message}")
         }
     }
 

@@ -41,16 +41,11 @@ class AntiTraceHooks : HookEntry.HookHandler {
             "/proc/self/mountinfo",
             "/proc/thread-self/maps",
             "/proc/thread-self/status",
-            // 新增：系统信息文件（模拟器检测常用）
-            "/proc/cpuinfo",
-            "/proc/meminfo",
-            "/proc/version",
-            "/proc/stat",
-            "/proc/uptime",
-            "/proc/diskstats",
-            "/proc/net/tcp",
-            "/proc/net/wifi",
-            "/proc/tty/drivers"
+            // 2026-10-29 撤掉一批"系统信息文件"的伪装不存在：/proc/cpuinfo、version、
+            // meminfo、stat、uptime、diskstats、net/tcp 在**任何真机上都存在且可读**。
+            // 让它们返回 ENOENT 是比内容本身更大的破绽（实测 LSPatch 版里
+            // Frida 读 /proc/cpuinfo 直接抛 "No such file"，风控一眼就能看出异常）。
+            // 这些文件的内容改由 EmulatorHooks 的 FileInputStream 读替换负责洗。
         )
 
         // 敏感命令关键词（Runtime.exec / ProcessBuilder）
@@ -122,7 +117,7 @@ class AntiTraceHooks : HookEntry.HookHandler {
             hookGetpropCommand(lpparam)
 
             HookUtils.log("$TAG: 反追踪 Hook 注入完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: 反追踪 Hook 注入失败: ${e.message}")
             if (Constants.DEBUG_MODE) {
                 e.printStackTrace()
@@ -158,7 +153,7 @@ class AntiTraceHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             // Hook Debug.getGlobalDebugger
             try {
@@ -170,7 +165,7 @@ class AntiTraceHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             // Hook Debug.waitForDebugger
             try {
@@ -180,7 +175,7 @@ class AntiTraceHooks : HookEntry.HookHandler {
                         override fun replaceHookedMethod(param: MethodHookParam): Any = false
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             // Hook Debug attach/detach 系列
             try {
@@ -197,10 +192,10 @@ class AntiTraceHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.log("$TAG: Debug 检测隐藏完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Debug 检测隐藏失败: ${e.message}")
         }
     }
@@ -257,7 +252,7 @@ class AntiTraceHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             // exec(String[], String[])
             try {
@@ -274,7 +269,7 @@ class AntiTraceHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             // exec(String, String[], File)
             try {
@@ -290,7 +285,7 @@ class AntiTraceHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             // exec(String[], String[], File)
             try {
@@ -307,10 +302,10 @@ class AntiTraceHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.log("$TAG: Runtime.exec /proc 拦截完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Runtime.exec Hook 失败: ${e.message}")
         }
     }
@@ -334,13 +329,13 @@ class AntiTraceHooks : HookEntry.HookHandler {
                                 field.set(param.thisObject, listOf("echo", ""))
                                 HookUtils.logDebug("$TAG: 阻止 ProcessBuilder: $cmdStr")
                             }
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
             )
 
             HookUtils.log("$TAG: ProcessBuilder /proc 拦截完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: ProcessBuilder Hook 失败: ${e.message}")
         }
     }
@@ -381,7 +376,7 @@ class AntiTraceHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: BufferedReader /proc 过滤完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: BufferedReader 过滤失败: ${e.message}")
         }
     }
@@ -421,7 +416,7 @@ class AntiTraceHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: FileInputStream /proc 拦截完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: FileInputStream /proc 拦截失败: ${e.message}")
         }
     }
@@ -526,7 +521,7 @@ class AntiTraceHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: 系统信息文件拦截完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: 系统信息文件拦截失败: ${e.message}")
         }
     }
@@ -570,25 +565,19 @@ class AntiTraceHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: getprop 命令拦截完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: getprop 命令拦截失败: ${e.message}")
         }
     }
 
     /**
      * 检查路径是否为系统信息文件
+     * 内容层面的清洗交给 EmulatorHooks.hookFileDetection（真机上这些文件普遍存在且可读，
+     * 伪装成 ENOENT 反而是比内容更大的破绽）。
      */
+    @Suppress("UNUSED_PARAMETER")
     private fun isSystemInfoPath(path: String): Boolean {
-        val normalized = path.replace("//", "/")
-        return normalized == "/proc/cpuinfo" ||
-                normalized == "/proc/meminfo" ||
-                normalized == "/proc/version" ||
-                normalized == "/proc/stat" ||
-                normalized == "/proc/uptime" ||
-                normalized == "/proc/diskstats" ||
-                normalized == "/proc/net/tcp" ||
-                normalized == "/proc/net/wifi" ||
-                normalized == "/proc/tty/drivers"
+        return false
     }
 
     /**

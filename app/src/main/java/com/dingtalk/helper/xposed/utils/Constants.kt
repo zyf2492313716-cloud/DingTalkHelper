@@ -373,7 +373,16 @@ object Constants {
     // QEMU 虚拟网卡 OUI 前缀 → 华为家用路由 OUI（arp 表里两处一起换）
     const val EMULATOR_MAC_OUI = "52:54:00"
     const val FAKE_MAC_OUI = "00:e0:fc"
-    // /proc/net/route 里 10.0.2.0 网段的小端十六进制写法（Destination 列）
+    // /proc/net/* 里的地址是**小端 %08X**（实测：10.0.2.15 -> "0F02000A"、
+    // 10.0.2.2 -> "0202000A"、10.0.2.0 网段(route Destination) -> "0002000A"）。
+    // 换算规则：地址四字节按 little-endian 排成 u32 再按 %08X 打印。
+    //   192.168.1.100 -> C0 A8 01 64 -> 0x6401A8C0 -> "6401A8C0"
+    //   192.168.1.1   -> C0 A8 01 01 -> 0x0101A8C0 -> "0101A8C0"
     const val EMULATOR_ROUTE_DEST = "0002000A"
     const val FAKE_ROUTE_DEST = "0001A8C0"
+    const val EMULATOR_HOST_HEX_LE = "0F02000A"
+    const val FAKE_HOST_HEX_LE = "6401A8C0"
+    const val EMULATOR_GW_HEX_LE = "0202000A"
+    const val EMULATOR_DNS_HEX_LE = "0302000A"
+    const val FAKE_GW_HEX_LE = "0101A8C0"
 }

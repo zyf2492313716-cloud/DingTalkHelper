@@ -296,29 +296,53 @@ class EmulatorHooks : HookEntry.HookHandler {
 
     private val deviceIMEI by lazy { getRandomIMEI() }
 
+    /** App 自己的 ClassLoader。2026-10-28 LSPatch 实测：
+     * 原来用 XposedHelpers.findClass(name, null) 找 com.alibaba.dingtalk.* 永远抛
+     * ClassNotFoundError——null 走的是系统 classloader，看不到 App 的类。 */
+    @Volatile
+    private var appClassLoader: ClassLoader? = null
+
+    /** System.getProperty hook 的防重入标记（见 hookEmulatorDetection 内注释） */
+    private val inGetProperty = ThreadLocal<Boolean>()
+    private val inPropsGet = ThreadLocal<Boolean>()
+
+    /**
+     * 分段隔离注入。
+     *
+     * 2026-10-28 实测教训：原来 10 个子 hook 共用一个 try，任一段抛出去
+     * 后面的段就全不执行（当时 /proc/net/route|arp 文本替换、传感器、网卡 hook
+     * 全被一段 ClassNotFound 带走，实测 arp 仍暴露 10.0.2.2 + QEMU MAC）。
+     * 现在每段独立捕获 Throwable：坏一段不坏其余，并打成功/失败计数。
+     */
     override fun hook(lpparam: XC_LoadPackage.LoadPackageParam) {
         HookUtils.log("$TAG: 开始隐藏模拟器特征")
+        appClassLoader = lpparam.classLoader
 
-        try {
-            hookBuildProperties()
-            hookSystemProperties()
-            hookEmulatorDetection()
-            hookFileDetection()
-            hookSensorDetection()
-            hookTelephonyDetection()
-            hookHardwareDetection()
-            hookSettingsDetection()
-            hookNativeProperties()
-            // 新增：网络接口检测绕过
-            hookNetworkInterfaceDetection(lpparam)
+        val steps = listOf<Pair<String, () -> Unit>>(
+            "Build 属性" to ::hookBuildProperties,
+            "SystemProperties" to ::hookSystemProperties,
+            "模拟器检测方法" to ::hookEmulatorDetection,
+            "文件检测(/proc)" to ::hookFileDetection,
+            "传感器" to ::hookSensorDetection,
+            "电话栈" to ::hookTelephonyDetection,
+            "硬件指纹" to ::hookHardwareDetection,
+            "Settings" to ::hookSettingsDetection,
+            "Native 属性" to ::hookNativeProperties,
+            "网络接口" to { hookNetworkInterfaceDetection(lpparam) }
+        )
 
-            HookUtils.log("$TAG: 模拟器特征隐藏完成")
-        } catch (e: Exception) {
-            HookUtils.log("$TAG: 模拟器隐藏失败: ${e.message}")
-            if (Constants.DEBUG_MODE) {
-                e.printStackTrace()
+        var ok = 0
+        var bad = 0
+        for ((name, step) in steps) {
+            try {
+                step()
+                ok++
+            } catch (e: Throwable) {
+                bad++
+                HookUtils.log("$TAG: 分段[$name] 失败: ${e.javaClass.simpleName}: ${e.message}")
             }
         }
+        HookUtils.log("$TAG: 模拟器特征隐藏完成（分段成功 $ok / 失败 $bad）")
     }
 
     private fun hookBuildProperties() {
@@ -499,7 +523,7 @@ class EmulatorHooks : HookEntry.HookHandler {
 
             for (className in detectionClasses) {
                 try {
-                    val clazz = XposedHelpers.findClass(className, null)
+                    val clazz = XposedHelpers.findClass(className, appClassLoader)
                     for ((methodName, _) in emulatorChecks) {
                         try {
                             XposedHelpers.findAndHookMethod(
@@ -520,10 +544,20 @@ class EmulatorHooks : HookEntry.HookHandler {
                 object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         val key = param.args[0] as? String ?: return
-                        when (key) {
-                            "ro.kernel.qemu" -> param.result = "0"
-                            "ro.hardware" -> param.result = getDeviceHardware()
-                            "ro.product.model" -> param.result = getDeviceModel()
+                        // 防重入：取假值要读 SharedPreferences，而 Android 内部读 prefs
+                        // 也会调 System.getProperty -> 再进本 hook -> 无限递归。
+                        // 2026-10-29 LSPatch 实测正是这样把线程栈打爆（StackOverflowError, 栈 1036KB）。
+                        if (inGetProperty.get() == true) return
+                        inGetProperty.set(true)
+                        try {
+                            when (key) {
+                                "ro.kernel.qemu" -> param.result = "0"
+                                "ro.hardware" -> param.result = getDeviceHardware()
+                                "ro.product.model" -> param.result = getDeviceModel()
+                            }
+                        } catch (_: Throwable) {
+                        } finally {
+                            inGetProperty.set(false)
                         }
                     }
                 }
@@ -553,49 +587,80 @@ class EmulatorHooks : HookEntry.HookHandler {
                 }
             )
 
+            val fisClass = java.io.FileInputStream::class.java
+            // 两个重载都要挂：Scanner/StreamDecoder 走的是 read(byte[],int,int)，
+            // 只挂 read(byte[]) 时 /proc/net/* 的替换根本不会触发（2026-10-29 实测 arp/route 仍是原值）
+            val procPaths = setOf(
+                "/proc/cpuinfo", "/proc/version",
+                "/proc/net/route", "/proc/net/arp", "/proc/net/tcp", "/proc/net/udp"
+            )
+
+            fun scrub(path: String?, buffer: ByteArray?, count: Int): Int {
+                if (path == null || buffer == null || count <= 0) return count
+                val content = String(buffer, 0, count)
+                val fake = if (path == "/proc/cpuinfo") {
+                    if (!(content.contains("goldfish") || content.contains("ranchu") ||
+                            content.contains("GenuineIntel") || content.contains("x86_64"))) return count
+                    content.replace("goldfish", "armv8").replace("ranchu", "armv8")
+                        .replace("x86_64", "aarch64").replace("GenuineIntel", "ARM")
+                } else {
+                    val scrubbed = com.dingtalk.helper.xposed.data.FakeDataProvider.scrubProcNetText(content)
+                    if (scrubbed == content) return count
+                    scrubbed
+                }
+                val fakeBytes = fake.toByteArray()
+                val n = minOf(fakeBytes.size, buffer.size)
+                System.arraycopy(fakeBytes, 0, buffer, 0, n)
+                return n
+            }
+
+            fun fisPathOf(self: Any): String? = try {
+                val f = fisClass.getDeclaredField("path")
+                f.isAccessible = true
+                f.get(self) as? String
+            } catch (_: Throwable) {
+                null
+            }
+
             try {
-                val fisClass = java.io.FileInputStream::class.java
                 XposedHelpers.findAndHookMethod(
                     fisClass, "read", ByteArray::class.java,
                     object : XC_MethodHook() {
                         override fun afterHookedMethod(param: MethodHookParam) {
                             try {
-                                val field = fisClass.getDeclaredField("path")
-                                field.isAccessible = true
-                                val path = field.get(param.thisObject) as? String
-                                if (path == "/proc/cpuinfo") {
-                                    val bytes = param.args[0] as? ByteArray ?: return
-                                    val content = String(bytes)
-                                    if (content.contains("goldfish") || content.contains("ranchu")) {
-                                        val fakeContent = content
-                                            .replace("goldfish", "armv8")
-                                            .replace("ranchu", "armv8")
-                                            .replace("x86_64", "aarch64")
-                                            .replace("GenuineIntel", "ARM")
-                                        val fakeBytes = fakeContent.toByteArray()
-                                        System.arraycopy(fakeBytes, 0, bytes, 0, minOf(fakeBytes.size, bytes.size))
-                                    }
-                                } else if (path == "/proc/net/route" || path == "/proc/net/arp") {
-                                    // NAT 网段与 QEMU 网卡 OUI 在这两个文件里（2026-10-28 实测：
-                                    // route 的 Destination=0002000A 即 10.0.2.0/24 小端 hex；
-                                    // arp 带 10.0.2.2 + 52:54:00 前缀 MAC）。
-                                    // 假值映射与 FakeDataProvider.scrubProcNetText 同源。
-                                    // 已知小瑕疵：假串更长时 read 返回的字节数不变，
-                                    // 超长部分（多为行尾换行）被截——route/arp 正文都很短，实测无影响。
-                                    val bytes = param.args[0] as? ByteArray ?: return
-                                    val content = String(bytes)
-                                    val scrubbed = com.dingtalk.helper.xposed.data.FakeDataProvider
-                                        .scrubProcNetText(content)
-                                    if (scrubbed != content) {
-                                        val fakeBytes = scrubbed.toByteArray()
-                                        System.arraycopy(fakeBytes, 0, bytes, 0, minOf(fakeBytes.size, bytes.size))
-                                    }
-                                }
-                            } catch (_: Exception) {}
+                                val path = fisPathOf(param.thisObject!!) ?: return
+                                if (path !in procPaths) return
+                                val cnt = param.result as? Int ?: return
+                                param.result = scrub(path, param.args[0] as? ByteArray, cnt)
+                            } catch (_: Throwable) {}
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
+
+            try {
+                XposedHelpers.findAndHookMethod(
+                    fisClass, "read",
+                    ByteArray::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
+                    object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            try {
+                                val path = fisPathOf(param.thisObject!!) ?: return
+                                if (path !in procPaths) return
+                                val cnt = param.result as? Int ?: return
+                                if (cnt <= 0) return
+                                val buffer = param.args[0] as? ByteArray ?: return
+                                // 只在「从 0 开始读」时改写：带 offset 的分片读会错位
+                                if ((param.args[1] as? Int) != 0) return
+                                val written = scrub(path, buffer, minOf(cnt, buffer.size))
+                                if (written != cnt) {
+                                    param.result = maxOf(written, cnt)
+                                }
+                            } catch (_: Throwable) {}
+                        }
+                    }
+                )
+            } catch (_: Throwable) {}
 
             HookUtils.logDebug("$TAG: 文件检测已 Hook")
         } catch (e: Exception) {
