@@ -121,7 +121,7 @@ class AppHidingHooks : HookEntry.HookHandler {
                                 val activityInfo = XposedHelpers.getObjectField(resolveInfo, "activityInfo")
                                 val pn = XposedHelpers.getObjectField(activityInfo, "packageName") as? String ?: ""
                                 pn !in Constants.HIDDEN_PACKAGES
-                            } catch (_: Exception) {
+                            } catch (_: Throwable) {
                                 true // 保留无法判断的
                             }
                         }
@@ -130,7 +130,7 @@ class AppHidingHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: PackageManager Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: PackageManager Hook 失败: ${e.message}")
         }
     }
@@ -171,7 +171,7 @@ class AppHidingHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: 文件系统 Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: 文件系统 Hook 失败: ${e.message}")
         }
     }
@@ -196,13 +196,13 @@ class AppHidingHooks : HookEntry.HookHandler {
                             if (pn in Constants.HIDDEN_PACKAGES) {
                                 param.result = null
                             }
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
             )
 
             HookUtils.log("$TAG: Intent 解析 Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: Intent 解析 Hook 失败: ${e.message}")
         }
     }
@@ -246,7 +246,7 @@ class AppHidingHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: /proc 文件系统 Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: /proc 文件系统 Hook 失败: ${e.message}")
         }
     }

@@ -56,7 +56,7 @@ class CellHooks : HookEntry.HookHandler {
             hookGetDataState(tmClass)
 
             HookUtils.log("$TAG: TelephonyManager Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: TelephonyManager Hook 失败: ${e.message}")
         }
     }
@@ -163,7 +163,7 @@ class CellHooks : HookEntry.HookHandler {
                     XposedHelpers.callMethod(obj, "setRssi", n.rssi)
                 }
                 result.add(obj as NeighboringCellInfo)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookUtils.logDebug("$TAG: 创建 NeighboringCellInfo 失败: ${e.message}")
             }
         }
@@ -214,7 +214,7 @@ class CellHooks : HookEntry.HookHandler {
             XposedHelpers.callMethod(info, "setTimestamp", timestamp)
             setCellInfoRssi(info as CellInfo, cell.rssi)
             info as CellInfo
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: 创建 GSM CellInfo 失败: ${e.message}")
             null
         }
@@ -254,7 +254,7 @@ class CellHooks : HookEntry.HookHandler {
             XposedHelpers.callMethod(info, "setTimestamp", timestamp)
             setCellInfoRssi(info as CellInfo, cell.rssi)
             info as CellInfo
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: 创建 LTE CellInfo 失败: ${e.message}")
             null
         }
@@ -317,7 +317,7 @@ class CellHooks : HookEntry.HookHandler {
             XposedHelpers.callMethod(info, "setTimestamp", timestamp)
             setCellInfoRssi(info as CellInfo, cell.rssi)
             info as CellInfo
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: 创建 NR CellInfo 失败: ${e.message}")
             createLteCellInfo(
                 cell.copy(cellType = CellTowerGenerator.CellType.LTE),
@@ -388,7 +388,7 @@ class CellHooks : HookEntry.HookHandler {
                     }
                 }
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: 设置 RSSI 失败: ${e.message}")
         }
     }

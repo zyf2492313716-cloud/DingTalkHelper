@@ -103,12 +103,12 @@ class SensorHooks : HookEntry.HookHandler {
                         hookCallback
                     )
                 } catch (_: NoSuchMethodError) {
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                 }
             }
 
             HookUtils.log("$TAG: SensorManager Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: SensorManager Hook 失败: ${e.message}")
         }
     }
@@ -145,7 +145,7 @@ class SensorHooks : HookEntry.HookHandler {
             }
 
             HookUtils.log("$TAG: SensorEvent Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: SensorEvent Hook 失败: ${e.message}")
         }
     }
@@ -251,7 +251,7 @@ class SensorHooks : HookEntry.HookHandler {
             val lon = ConfigManager.getLongitude()
             val declinationDeg = (-0.15 * lon).coerceIn(-20.0, 20.0)
             Math.toRadians(declinationDeg).toFloat()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             0.1f
         }
     }
@@ -265,7 +265,7 @@ class SensorHooks : HookEntry.HookHandler {
             val lat = ConfigManager.getLatitude()
             val latRad = Math.toRadians(lat)
             (25.0 + 15.0 * cos(2.0 * latRad)).toFloat()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             30.0f
         }
     }
@@ -279,7 +279,7 @@ class SensorHooks : HookEntry.HookHandler {
             val lat = ConfigManager.getLatitude()
             val latRad = Math.toRadians(lat)
             (-45.0 * sin(latRad)).toFloat()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             MAG_DOWN_BASE
         }
     }
@@ -340,7 +340,7 @@ class SensorHooks : HookEntry.HookHandler {
         val result = FloatArray(1)
         val altitude = try {
             ConfigManager.getFakeLocation().altitude.toFloat()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             0f
         }
         val pressureFromAltitude = PRESSURE_BASE * Math.pow(1.0 - 2.2558e-5 * altitude, 5.2558).toFloat()

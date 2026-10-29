@@ -139,7 +139,7 @@ class LocationHooks : HookEntry.HookHandler {
             )
         } catch (e: NoSuchMethodError) {
             HookLogger.logFailure("getLastKnownLocation", "方法不存在: ${e.message}")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("getLastKnownLocation", "Hook 失败", e)
         }
     }
@@ -183,7 +183,7 @@ class LocationHooks : HookEntry.HookHandler {
                             val runnable = Runnable {
                                 try {
                                     listener.onLocationChanged(fakeLocation)
-                                } catch (e: Exception) {
+                                } catch (e: Throwable) {
                                     HookLogger.logDebug(TAG, "getCurrentLocation 回调失败: ${e.message}")
                                 }
                             }
@@ -212,7 +212,7 @@ class LocationHooks : HookEntry.HookHandler {
             try {
                 val location = getOrCreateFakeLocation()
                 callback(location)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookLogger.logDebug(TAG, "定时位置更新失败: ${e.message}")
             }
         }
@@ -233,7 +233,7 @@ class LocationHooks : HookEntry.HookHandler {
                 }
                 val context = android.app.AndroidAppHelper.currentApplication()
                 pendingIntent.send(context, 0, intent)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookLogger.logDebug(TAG, "定时 PendingIntent 更新失败: ${e.message}")
             }
         }
@@ -285,7 +285,7 @@ class LocationHooks : HookEntry.HookHandler {
                 HookLogger.logSuccess("requestLocationUpdates(${signatureToString(signature)})")
             } catch (e: NoSuchMethodError) {
                 HookLogger.logInfo(TAG, "requestLocationUpdates 重载不存在: ${signatureToString(signature)}")
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookLogger.logFailure("requestLocationUpdates(${signatureToString(signature)})", "Hook 失败", e)
             }
         }
@@ -314,7 +314,7 @@ class LocationHooks : HookEntry.HookHandler {
             HookLogger.logSuccess("requestLocationUpdates(PendingIntent)")
         } catch (e: NoSuchMethodError) {
             HookLogger.logInfo(TAG, "requestLocationUpdates(PendingIntent) 重载不存在")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("requestLocationUpdates(PendingIntent)", "Hook 失败", e)
         }
 
@@ -333,7 +333,7 @@ class LocationHooks : HookEntry.HookHandler {
                 HookLogger.logSuccess("requestLocationUpdates(Executor)")
             } catch (e: NoSuchMethodError) {
                 HookLogger.logInfo(TAG, "requestLocationUpdates(Executor) 重载不存在")
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookLogger.logFailure("requestLocationUpdates(Executor)", "Hook 失败", e)
             }
         }
@@ -359,7 +359,7 @@ class LocationHooks : HookEntry.HookHandler {
             HookLogger.logFailure("removeUpdates(LocationListener)", "类不存在: ${e.message}")
         } catch (e: NoSuchMethodError) {
             HookLogger.logFailure("removeUpdates(LocationListener)", "方法不存在: ${e.message}")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("removeUpdates(LocationListener)", "未知错误", e)
         }
 
@@ -380,7 +380,7 @@ class LocationHooks : HookEntry.HookHandler {
             HookLogger.logFailure("removeUpdates(PendingIntent)", "类不存在: ${e.message}")
         } catch (e: NoSuchMethodError) {
             HookLogger.logFailure("removeUpdates(PendingIntent)", "方法不存在: ${e.message}")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("removeUpdates(PendingIntent)", "未知错误", e)
         }
     }
@@ -400,7 +400,7 @@ class LocationHooks : HookEntry.HookHandler {
             HookLogger.logSuccess("isProviderEnabled")
         } catch (e: NoSuchMethodError) {
             HookLogger.logFailure("isProviderEnabled", "方法不存在: ${e.message}")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("isProviderEnabled", "Hook 失败", e)
         }
 
@@ -425,7 +425,7 @@ class LocationHooks : HookEntry.HookHandler {
             HookLogger.logSuccess("getProviders")
         } catch (e: NoSuchMethodError) {
             HookLogger.logFailure("getProviders", "方法不存在: ${e.message}")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("getProviders", "Hook 失败", e)
         }
     }
@@ -455,7 +455,7 @@ class LocationHooks : HookEntry.HookHandler {
                 handler.post {
                     try {
                         callback.onStarted()
-                    } catch (e: Exception) {
+                    } catch (e: Throwable) {
                         HookLogger.logDebug(TAG, "GNSS 状态回调 onStarted 失败: ${e.message}")
                     }
 
@@ -465,7 +465,7 @@ class LocationHooks : HookEntry.HookHandler {
                             val fakeStatus = createFakeGnssStatus()
                             callback.onFirstFix(0)
                             callback.onSatelliteStatusChanged(fakeStatus)
-                        } catch (e: Exception) {
+                        } catch (e: Throwable) {
                             HookLogger.logDebug(TAG, "GNSS 状态回调失败: ${e.message}")
                         }
                     }
@@ -484,7 +484,7 @@ class LocationHooks : HookEntry.HookHandler {
             HookLogger.logSuccess("registerGnssStatusCallback(Handler)")
         } catch (e: NoSuchMethodError) {
             HookLogger.logFailure("registerGnssStatusCallback(Handler)", "方法不存在: ${e.message}")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("registerGnssStatusCallback(Handler)", "Hook 失败", e)
         }
 
@@ -512,7 +512,7 @@ class LocationHooks : HookEntry.HookHandler {
                             executor.execute {
                                 try {
                                     callback.onStarted()
-                                } catch (e: Exception) {
+                                } catch (e: Throwable) {
                                     HookLogger.logDebug(TAG, "GNSS 状态回调 onStarted 失败: ${e.message}")
                                 }
 
@@ -522,7 +522,7 @@ class LocationHooks : HookEntry.HookHandler {
                                         val fakeStatus = createFakeGnssStatus()
                                         callback.onFirstFix(0)
                                         callback.onSatelliteStatusChanged(fakeStatus)
-                                    } catch (e: Exception) {
+                                    } catch (e: Throwable) {
                                         HookLogger.logDebug(TAG, "GNSS 状态回调失败: ${e.message}")
                                     }
                                 }
@@ -533,7 +533,7 @@ class LocationHooks : HookEntry.HookHandler {
                 HookLogger.logSuccess("registerGnssStatusCallback(Executor)")
             } catch (e: NoSuchMethodError) {
                 HookLogger.logInfo(TAG, "registerGnssStatusCallback(Executor) 重载不存在")
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookLogger.logFailure("registerGnssStatusCallback(Executor)", "Hook 失败", e)
             }
         }
@@ -609,7 +609,7 @@ class LocationHooks : HookEntry.HookHandler {
         } catch (e: NoSuchMethodError) {
             HookLogger.logFailure("Location.isMock", "方法不存在: ${e.message}")
 
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("Location.isMock", "未知错误", e)
         }
     }
@@ -641,7 +641,7 @@ class LocationHooks : HookEntry.HookHandler {
                                 if (field.getBoolean(location)) {
                                     param.result = LocationManager.GPS_PROVIDER
                                 }
-                            } catch (e: Exception) {
+                            } catch (e: Throwable) {
                                 param.result = LocationManager.GPS_PROVIDER
                             }
                         }
@@ -695,7 +695,7 @@ class LocationHooks : HookEntry.HookHandler {
         } catch (e: NoSuchMethodError) {
             HookLogger.logFailure("Location 属性", "方法不存在: ${e.message}")
 
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("Location 属性", "未知错误", e)
         }
     }
@@ -728,7 +728,7 @@ class LocationHooks : HookEntry.HookHandler {
         } catch (e: NoSuchMethodError) {
             HookLogger.logFailure("模拟位置检测", "方法不存在: ${e.message}")
 
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("模拟位置检测", "未知错误", e)
         }
     }

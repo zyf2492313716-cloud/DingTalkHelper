@@ -117,7 +117,7 @@ class DeepHidingHooks : HookEntry.HookHandler {
             hookDebugDetection(lpparam)
 
             HookUtils.log("$TAG: 深度隐藏 Hook 注入完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: 深度隐藏 Hook 注入失败: ${e.message}")
             if (Constants.DEBUG_MODE) {
                 e.printStackTrace()
@@ -171,7 +171,7 @@ class DeepHidingHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: FileInputStream /proc/maps 拦截完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: FileInputStream /proc/maps 拦截失败: ${e.message}")
         }
     }
@@ -214,7 +214,7 @@ class DeepHidingHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: BufferedReader /proc/maps 过滤完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: BufferedReader /proc/maps 过滤失败: ${e.message}")
         }
     }
@@ -284,7 +284,7 @@ class DeepHidingHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: LSPosed 隐藏完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: LSPosed 隐藏失败: ${e.message}")
         }
     }
@@ -389,7 +389,7 @@ class DeepHidingHooks : HookEntry.HookHandler {
             } catch (_: Throwable) {}
 
             HookUtils.log("$TAG: Magisk 隐藏完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: Magisk 隐藏失败: ${e.message}")
         }
     }
@@ -423,20 +423,12 @@ class DeepHidingHooks : HookEntry.HookHandler {
                 )
             } catch (_: Throwable) {}
 
-            // Hook Debug.getGlobalDebugger()
-            try {
-                XposedHelpers.findAndHookMethod(
-                    debugClass, "getGlobalDebugger",
-                    object : XC_MethodHook() {
-                        override fun afterHookedMethod(param: MethodHookParam) {
-                            param.result = null
-                        }
-                    }
-                )
-            } catch (_: Throwable) {}
+            // Debug.getGlobalDebugger 在 Android 上不存在（2026-10-29 反射确认：
+            // Debug 只有 changeDebugPort/isDebuggerConnected/waitForDebugger/waitingForDebugger），已移除
+
 
             HookUtils.log("$TAG: Debug 检测隐藏完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Debug 检测隐藏失败: ${e.message}")
         }
     }

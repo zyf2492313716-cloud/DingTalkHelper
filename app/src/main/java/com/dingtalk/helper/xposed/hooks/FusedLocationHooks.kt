@@ -60,7 +60,7 @@ class FusedLocationHooks : HookEntry.HookHandler {
                     field.isAccessible = true
                     field.setBoolean(this, false)
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
     }
 
@@ -136,10 +136,10 @@ class FusedLocationHooks : HookEntry.HookHandler {
                             }
                         })
                         hookedCount++
-                    } catch (_: Exception) {}
+                    } catch (_: Throwable) {}
                 }
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: BlindHook 扫描失败: ${e.message}")
         }
         HookUtils.logDebug("$TAG: BlindHook 已拦截 $hookedCount 个返回 Location 的方法")
@@ -160,7 +160,7 @@ class FusedLocationHooks : HookEntry.HookHandler {
             )
         } catch (e: NoSuchMethodError) {
             HookUtils.logDebug("$TAG: GMS getLastLocation 方法不存在")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: GMS getLastLocation Hook 失败: ${e.message}")
         }
 
@@ -177,7 +177,7 @@ class FusedLocationHooks : HookEntry.HookHandler {
                     }
                 }
             )
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     private fun hookGetCurrentLocation(clazz: Class<*>) {
@@ -212,10 +212,10 @@ class FusedLocationHooks : HookEntry.HookHandler {
                                     resultField?.isAccessible = true
 
                                     XposedHelpers.callMethod(task, "trySetResult", fakeLocation)
-                                } catch (_: Exception) {
+                                } catch (_: Throwable) {
                                     try {
                                         XposedHelpers.callMethod(task, "setResult", fakeLocation)
-                                    } catch (_: Exception) {}
+                                    } catch (_: Throwable) {}
                                 }
                             }
 
@@ -226,7 +226,7 @@ class FusedLocationHooks : HookEntry.HookHandler {
                 )
             } catch (_: NoSuchMethodError) {
                 continue
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 continue
             }
         }
@@ -278,7 +278,7 @@ class FusedLocationHooks : HookEntry.HookHandler {
                 )
             } catch (_: NoSuchMethodError) {
                 continue
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookUtils.logDebug("$TAG: requestLocationUpdates Hook 失败: ${e.message}")
             }
         }
@@ -290,12 +290,12 @@ class FusedLocationHooks : HookEntry.HookHandler {
             val getInterval = requestClass.getDeclaredMethod("getIntervalMillis")
             getInterval.isAccessible = true
             getInterval.invoke(requestObj) as? Long ?: 1000L
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             try {
                 val getInterval = requestClass.getDeclaredMethod("getInterval")
                 getInterval.isAccessible = true
                 (getInterval.invoke(requestObj) as? Long) ?: 1000L
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 1000L
             }
         }
@@ -323,10 +323,10 @@ class FusedLocationHooks : HookEntry.HookHandler {
                             locationResult.javaClass
                         )
                         onLocationResult.invoke(callback, locationResult)
-                    } catch (_: Exception) {
+                    } catch (_: Throwable) {
                         try {
                             XposedHelpers.callMethod(callback, "onLocationResult", locationResult)
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
 
@@ -335,7 +335,7 @@ class FusedLocationHooks : HookEntry.HookHandler {
                     looper != null -> android.os.Handler(looper).post(deliverRunnable)
                     else -> android.os.Handler(Looper.getMainLooper()).post(deliverRunnable)
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }, 100, effectiveInterval, TimeUnit.MILLISECONDS)
 
         activeTasks[callback] = future
@@ -348,7 +348,7 @@ class FusedLocationHooks : HookEntry.HookHandler {
             cachedCreateLocationResultMethod?.let { method ->
                 try {
                     return method.invoke(null, listOf(location))!!
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                     cachedCreateLocationResultMethod = null
                 }
             }
@@ -359,18 +359,18 @@ class FusedLocationHooks : HookEntry.HookHandler {
                 method.isAccessible = true
                 cachedCreateLocationResultMethod = method
                 method.invoke(null, location)!!
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 try {
                     val resultClass = XposedHelpers.findClass(GMS_LOCATION_RESULT, location.javaClass.classLoader)
                     val locations = listOf(location)
                     XposedHelpers.newInstance(resultClass, locations)
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                     try {
                         val resultClass = XposedHelpers.findClass(GMS_LOCATION_RESULT, location.javaClass.classLoader)
                         val constructor = resultClass.getDeclaredConstructor(List::class.java)
                         constructor.isAccessible = true
                         constructor.newInstance(listOf(location))
-                    } catch (_: Exception) {
+                    } catch (_: Throwable) {
                         val resultClass = XposedHelpers.findClass(GMS_LOCATION_RESULT, location.javaClass.classLoader)
                         val obj = XposedHelpers.newInstance(resultClass)
                         XposedHelpers.setObjectField(obj, "mLocations", listOf(location))
@@ -400,7 +400,7 @@ class FusedLocationHooks : HookEntry.HookHandler {
                     }
                 }
             )
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     private fun hookSystemGetLastLocation(clazz: Class<*>) {
@@ -417,13 +417,13 @@ class FusedLocationHooks : HookEntry.HookHandler {
                 }
             )
         } catch (_: NoSuchMethodError) {
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     private fun hookSystemRequestLocationUpdates(clazz: Class<*>, classLoader: ClassLoader) {
         val methods = try {
             clazz.declaredMethods.filter { it.name == "requestLocationUpdates" }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             emptyList()
         }
 
@@ -451,14 +451,14 @@ class FusedLocationHooks : HookEntry.HookHandler {
                         HookUtils.logDebug("$TAG: System requestLocationUpdates 已拦截")
                     }
                 })
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
     }
 
     private fun hasOnLocationResultMethod(obj: Any): Boolean {
         return try {
             obj.javaClass.methods.any { it.name == "onLocationResult" }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         }
     }
@@ -485,7 +485,7 @@ class FusedLocationHooks : HookEntry.HookHandler {
                     }
                     fallback?.invoke(callback, fakeLocation)
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }, 100, effectiveInterval, TimeUnit.MILLISECONDS)
 
         activeTasks[callback] = future
@@ -504,7 +504,7 @@ class FusedLocationHooks : HookEntry.HookHandler {
                 }
                 val context = android.app.AndroidAppHelper.currentApplication()
                 pendingIntent.send(context, 0, intent)
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }, 100, effectiveInterval, TimeUnit.MILLISECONDS)
 
         activeTasks[pendingIntent] = future

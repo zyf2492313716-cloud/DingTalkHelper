@@ -56,17 +56,31 @@ class SafeguardHooks : HookEntry.HookHandler {
 
         HookUtils.log("$TAG: 开始注入 SafeGuard 安全 SDK Hook")
 
-        hookSafeGuardMain(lpparam)
-        hookLocationInterface(lpparam)
-        hookSecurityBodyComponent(lpparam)
-        hookSecureSignatureComponent(lpparam)
-        hookAntiCheatingHelper(lpparam)
-        hookSafeGuardDispatcher(lpparam)
-        // 新增：拦截 JNI 桥接方法和 Location 类全局方法
-        hookCppProxyExecCmd(lpparam)
-        hookLocationClassGlobal(lpparam)
-
-        HookUtils.log("$TAG: SafeGuard Hook 注入完成")
+        // 2026-10-29：分段隔离。实测一个不存在的类（ISecurityBodyComponent /
+        // Alibaba security SDK 在本版本缺失）抛 ClassNotFoundError（Error 不是 Exception），
+        // 原来会把后面所有钩子一起带走 —— 包括最关键的那批。
+        val steps = listOf<Pair<String, () -> Unit>>(
+            "SafeGuardMain" to { hookSafeGuardMain(lpparam) },
+            "LocationInterface" to { hookLocationInterface(lpparam) },
+            "SecurityBodyComponent" to { hookSecurityBodyComponent(lpparam) },
+            "SecureSignatureComponent" to { hookSecureSignatureComponent(lpparam) },
+            "AntiCheatingHelper" to { hookAntiCheatingHelper(lpparam) },
+            "SafeGuardDispatcher" to { hookSafeGuardDispatcher(lpparam) },
+            "CppProxy.execCmd" to { hookCppProxyExecCmd(lpparam) },
+            "Location 全局" to { hookLocationClassGlobal(lpparam) }
+        )
+        var ok = 0
+        var bad = 0
+        for ((name, step) in steps) {
+            try {
+                step()
+                ok++
+            } catch (e: Throwable) {
+                bad++
+                HookUtils.log("$TAG: 分段[$name] 跳过: ${e.javaClass.simpleName}")
+            }
+        }
+        HookUtils.log("$TAG: SafeGuard Hook 注入完成（分段成功 $ok / 失败 $bad）")
     }
 
     /**
@@ -101,7 +115,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                                 "-> 伪造(${fakeLocation.latitude}, ${fakeLocation.longitude})")
 
                             param.args[0] = fakeLocation
-                        } catch (e: Exception) {
+                        } catch (e: Throwable) {
                             HookUtils.logDebug("$TAG: setLocation 拦截失败: ${e.message}")
                         }
                     }
@@ -120,7 +134,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                             val fakeLocation = createFakeLocationForSafeguard()
                             param.result = fakeLocation
                             HookUtils.logDebug("$TAG: getLocation 已替换为伪造位置")
-                        } catch (e: Exception) {
+                        } catch (e: Throwable) {
                             HookUtils.logDebug("$TAG: getLocation 替换失败: ${e.message}")
                         }
                     }
@@ -143,11 +157,11 @@ class SafeguardHooks : HookEntry.HookHandler {
                                 val commandType = param.args[0]
                                 val commandName = commandType?.toString() ?: "unknown"
                                 HookUtils.logDebug("$TAG: getSecurityDataEx 被调用: $commandName")
-                            } catch (_: Exception) {}
+                            } catch (_: Throwable) {}
                         }
                     }
                 )
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookUtils.logDebug("$TAG: getSecurityDataEx Hook 失败: ${e.message}")
             }
 
@@ -163,7 +177,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                     }
                 )
                 HookUtils.log("$TAG: doUploadBasicData Hook 完成")
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookUtils.logDebug("$TAG: doUploadBasicData Hook 失败: ${e.message}")
             }
 
@@ -171,7 +185,7 @@ class SafeguardHooks : HookEntry.HookHandler {
         } catch (e: ClassNotFoundException) {
             HookUtils.logDebug("$TAG: SafeGuardMain 类未找到 (可能混淆)")
             hookSafeGuardMainBySearch(lpparam)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: SafeGuardMain Hook 失败: ${e.message}")
         }
     }
@@ -216,7 +230,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                                     try {
                                         param.args[0] = createFakeLocationForSafeguard()
                                         HookUtils.logDebug("$TAG: [搜索模式] setLocation 已拦截")
-                                    } catch (e: Exception) {
+                                    } catch (e: Throwable) {
                                         HookUtils.logDebug("$TAG: [搜索模式] setLocation 拦截失败: ${e.message}")
                                     }
                                 }
@@ -230,7 +244,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                                     if (!ConfigManager.isFakeLocationEnabled()) return
                                     try {
                                         param.result = createFakeLocationForSafeguard()
-                                    } catch (_: Exception) {}
+                                    } catch (_: Throwable) {}
                                 }
                             }
                         )
@@ -244,7 +258,7 @@ class SafeguardHooks : HookEntry.HookHandler {
             }
 
             HookUtils.logDebug("$TAG: 未找到 SafeGuardMain 类")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: SafeGuardMain 搜索失败: ${e.message}")
         }
     }
@@ -277,7 +291,7 @@ class SafeguardHooks : HookEntry.HookHandler {
             HookUtils.logDebug("$TAG: LocationInterface 类未找到 (可能混淆或不存在)")
             // 尝试搜索可能的混淆类名
             hookLocationInterfaceBySearch(lpparam)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: LocationInterface Hook 失败: ${e.message}")
         }
     }
@@ -298,7 +312,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                     }
                 }
             )
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
 
         // Hook getProducedByAccessory
         try {
@@ -311,7 +325,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                     }
                 }
             )
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
 
         // Hook getLatitude
         try {
@@ -324,11 +338,11 @@ class SafeguardHooks : HookEntry.HookHandler {
                         try {
                             val fakeData = FakeDataProvider.getCurrentFakeLocation()
                             param.result = fakeData.latitude
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
             )
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
 
         // Hook getLongitude
         try {
@@ -341,11 +355,11 @@ class SafeguardHooks : HookEntry.HookHandler {
                         try {
                             val fakeData = FakeDataProvider.getCurrentFakeLocation()
                             param.result = fakeData.longitude
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
             )
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
 
         // Hook getAltitude
         try {
@@ -358,11 +372,11 @@ class SafeguardHooks : HookEntry.HookHandler {
                         try {
                             val fakeData = FakeDataProvider.getCurrentFakeLocation()
                             param.result = fakeData.altitude
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
             )
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
 
         // Hook getSpeed
         try {
@@ -375,11 +389,11 @@ class SafeguardHooks : HookEntry.HookHandler {
                         try {
                             val fakeData = FakeDataProvider.getCurrentFakeLocation()
                             param.result = fakeData.speed
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
             )
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     /**
@@ -413,7 +427,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                     }
                 )
                 HookUtils.log("$TAG: CppProxy.setLocationManager Hook 完成")
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookUtils.logDebug("$TAG: CppProxy.setLocationManager Hook 失败: ${e.message}")
             }
 
@@ -432,10 +446,10 @@ class SafeguardHooks : HookEntry.HookHandler {
                     }
                 )
                 HookUtils.log("$TAG: CppProxy.setLocationManagerExtra Hook 完成")
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookUtils.logDebug("$TAG: CppProxy.setLocationManagerExtra Hook 失败: ${e.message}")
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: CppProxy 搜索失败: ${e.message}")
         }
     }
@@ -464,7 +478,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             // Hook getProducedByAccessory
             try {
@@ -477,7 +491,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             // Hook getLatitude
             try {
@@ -490,11 +504,11 @@ class SafeguardHooks : HookEntry.HookHandler {
                             try {
                                 val fakeData = FakeDataProvider.getCurrentFakeLocation()
                                 param.result = fakeData.latitude
-                            } catch (_: Exception) {}
+                            } catch (_: Throwable) {}
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             // Hook getLongitude
             try {
@@ -507,14 +521,14 @@ class SafeguardHooks : HookEntry.HookHandler {
                             try {
                                 val fakeData = FakeDataProvider.getCurrentFakeLocation()
                                 param.result = fakeData.longitude
-                            } catch (_: Exception) {}
+                            } catch (_: Throwable) {}
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.log("$TAG: LocationInterface 实现类 Hook 完成: $className")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: LocationInterface 实现类 Hook 失败: ${e.message}")
         }
     }
@@ -554,7 +568,7 @@ class SafeguardHooks : HookEntry.HookHandler {
             }
 
             HookUtils.logDebug("$TAG: 未找到 LocationInterface 类")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: LocationInterface 搜索失败: ${e.message}")
         }
     }
@@ -602,14 +616,14 @@ class SafeguardHooks : HookEntry.HookHandler {
 
                                         HookUtils.logDebug("$TAG: enterRiskScene($riskScene) 位置已替换")
                                     }
-                                } catch (e: Exception) {
+                                } catch (e: Throwable) {
                                     HookUtils.logDebug("$TAG: enterRiskScene 拦截失败: ${e.message}")
                                 }
                             }
                         }
                     )
                     HookUtils.log("$TAG: ISecurityBodyComponent.enterRiskScene Hook 完成 ($className)")
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     HookUtils.logDebug("$TAG: enterRiskScene Hook 失败: ${e.message}")
                 }
 
@@ -633,7 +647,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                         }
                     )
                     HookUtils.log("$TAG: getSecurityBodyDataEx Hook 完成 ($className)")
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     HookUtils.logDebug("$TAG: getSecurityBodyDataEx Hook 失败: ${e.message}")
                 }
 
@@ -674,12 +688,12 @@ class SafeguardHooks : HookEntry.HookHandler {
                                     val appKey = param.args[0] as? String ?: ""
                                     val requestType = param.args[1] as? Int ?: 0
                                     HookUtils.logDebug("$TAG: signRequest(appKey=$appKey, requestType=$requestType)")
-                                } catch (_: Exception) {}
+                                } catch (_: Throwable) {}
                             }
                         }
                     )
                     HookUtils.log("$TAG: ISecureSignatureComponent.signRequest Hook 完成 ($className)")
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     HookUtils.logDebug("$TAG: signRequest Hook 失败: ${e.message}")
                 }
 
@@ -755,14 +769,14 @@ class SafeguardHooks : HookEntry.HookHandler {
                                     if (modified) {
                                         param.result = jsonObject
                                     }
-                                } catch (e: Exception) {
+                                } catch (e: Throwable) {
                                     HookUtils.logDebug("$TAG: nr0.h() 拦截失败: ${e.message}")
                                 }
                             }
                         }
                     )
                     HookUtils.log("$TAG: nr0.h() (isMock 检测) Hook 完成")
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     HookUtils.logDebug("$TAG: nr0.h() Hook 失败: ${e.message}")
                 }
 
@@ -783,14 +797,14 @@ class SafeguardHooks : HookEntry.HookHandler {
                                     HookUtils.logDebug("$TAG: nr0.j() 位置已替换: " +
                                         "(${originalLocation.latitude}, ${originalLocation.longitude}) -> " +
                                         "(${fakeLocation.latitude}, ${fakeLocation.longitude})")
-                                } catch (e: Exception) {
+                                } catch (e: Throwable) {
                                     HookUtils.logDebug("$TAG: nr0.j() 拦截失败: ${e.message}")
                                 }
                             }
                         }
                     )
                     HookUtils.log("$TAG: nr0.j() Hook 完成")
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     HookUtils.logDebug("$TAG: nr0.j() Hook 失败: ${e.message}")
                 }
 
@@ -810,14 +824,14 @@ class SafeguardHooks : HookEntry.HookHandler {
                                     val fakeLocation = createFakeLocationForSafeguard()
                                     param.args[1] = fakeLocation
                                     HookUtils.logDebug("$TAG: nr0.l() 位置已替换")
-                                } catch (e: Exception) {
+                                } catch (e: Throwable) {
                                     HookUtils.logDebug("$TAG: nr0.l() 拦截失败: ${e.message}")
                                 }
                             }
                         }
                     )
                     HookUtils.log("$TAG: nr0.l() Hook 完成")
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     HookUtils.logDebug("$TAG: nr0.l() Hook 失败: ${e.message}")
                 }
 
@@ -855,7 +869,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                         }
                     )
                     HookUtils.log("$TAG: SafeGuardDispatcher.sendBasicInfo Hook 完成 ($className)")
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     HookUtils.logDebug("$TAG: sendBasicInfo Hook 失败: ${e.message}")
                 }
 
@@ -896,7 +910,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                     val field = Location::class.java.getDeclaredField("mIsMock")
                     field.isAccessible = true
                     field.setBoolean(this, false)
-                } catch (_: Exception) {}
+                } catch (_: Throwable) {}
             }
 
             // 确保 hasXxx 返回 true
@@ -904,25 +918,25 @@ class SafeguardHooks : HookEntry.HookHandler {
                 val hasAltitudeField = Location::class.java.getDeclaredField("mHasAltitude")
                 hasAltitudeField.isAccessible = true
                 hasAltitudeField.setBoolean(this, true)
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             try {
                 val hasSpeedField = Location::class.java.getDeclaredField("mHasSpeed")
                 hasSpeedField.isAccessible = true
                 hasSpeedField.setBoolean(this, true)
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             try {
                 val hasBearingField = Location::class.java.getDeclaredField("mHasBearing")
                 hasBearingField.isAccessible = true
                 hasBearingField.setBoolean(this, true)
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             try {
                 val hasAccuracyField = Location::class.java.getDeclaredField("mHasAccuracy")
                 hasAccuracyField.isAccessible = true
                 hasAccuracyField.setBoolean(this, true)
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             // 设置 extras 中的卫星数（避免 0 颗卫星的异常）
             val extras = android.os.Bundle()
@@ -979,7 +993,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                         )
                         HookUtils.log("$TAG: CppProxy.${method.name} Hook 完成")
                     }
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     HookUtils.logDebug("$TAG: CppProxy.execCmd Hook 失败: ${e.message}")
                 }
 
@@ -994,7 +1008,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                             }
                         }
                     )
-                } catch (_: Exception) {}
+                } catch (_: Throwable) {}
 
                 break
             } catch (_: ClassNotFoundException) {
@@ -1029,7 +1043,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                                 val fakeData = FakeDataProvider.getCurrentFakeLocation()
                                 param.result = fakeData.latitude
                             }
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
             )
@@ -1049,7 +1063,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                                 val fakeData = FakeDataProvider.getCurrentFakeLocation()
                                 param.result = fakeData.longitude
                             }
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
             )
@@ -1087,7 +1101,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                             if (field.getBoolean(location)) {
                                 param.result = LocationManager.GPS_PROVIDER
                             }
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
             )
@@ -1105,7 +1119,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                             if (field.getBoolean(location)) {
                                 param.result = true
                             }
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
             )
@@ -1123,7 +1137,7 @@ class SafeguardHooks : HookEntry.HookHandler {
                             if (field.getBoolean(location)) {
                                 param.result = true
                             }
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
             )
@@ -1141,13 +1155,13 @@ class SafeguardHooks : HookEntry.HookHandler {
                             if (field.getBoolean(location)) {
                                 param.result = true
                             }
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
             )
 
             HookUtils.log("$TAG: Location 类全局 Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Location 类全局 Hook 失败: ${e.message}")
         }
     }

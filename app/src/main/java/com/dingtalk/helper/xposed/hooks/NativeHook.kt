@@ -113,7 +113,7 @@ class NativeHook : HookEntry.HookHandler {
                         }
                     }
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookUtils.logDebug("$TAG: 扫描包 $packageName 失败: ${e.message}")
             }
         }
@@ -161,7 +161,7 @@ class NativeHook : HookEntry.HookHandler {
     private fun hasNativeMethods(clazz: Class<*>): Boolean {
         return try {
             clazz.declaredMethods.any { Modifier.isNative(it.modifiers) }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         }
     }
@@ -169,7 +169,7 @@ class NativeHook : HookEntry.HookHandler {
     private fun getNativeMethods(clazz: Class<*>): List<Method> {
         return try {
             clazz.declaredMethods.filter { Modifier.isNative(it.modifiers) }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             emptyList()
         }
     }
@@ -212,7 +212,7 @@ class NativeHook : HookEntry.HookHandler {
             true
         } catch (_: NoSuchMethodError) {
             false
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug(
                 "$TAG: Hook native 方法失败 ${clazz.simpleName}.${method.name}: ${e.message}"
             )
@@ -246,7 +246,7 @@ class NativeHook : HookEntry.HookHandler {
                 }
             )
             HookUtils.logDebug("$TAG: ClassLoader.loadClass 监控已启动")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: ClassLoader 监控失败: ${e.message}")
         }
     }
@@ -312,7 +312,7 @@ class NativeHook : HookEntry.HookHandler {
                 }
             } catch (_: ClassNotFoundException) {
                 continue
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookUtils.logDebug("$TAG: Hook JNI 入口失败 $className: ${e.message}")
             }
         }
@@ -343,7 +343,7 @@ class NativeHook : HookEntry.HookHandler {
             // 由于 Android 上直接调用 ptrace 需要 native code，
             // 我们通过检查 /proc/self/status 的 TracerPid 间接实现
             HookUtils.logDebug("$TAG: ptrace 自保护尝试完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: ptrace 自保护失败: ${e.message}")
         }
 
@@ -365,7 +365,7 @@ class NativeHook : HookEntry.HookHandler {
             }
 
             HookUtils.logDebug("$TAG: TracerPid 监控线程已启动")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: TracerPid 监控失败: ${e.message}")
         }
     }
@@ -393,7 +393,7 @@ class NativeHook : HookEntry.HookHandler {
                     }
                 }
             }
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     // ==================== Anti-Frida ====================
@@ -444,7 +444,7 @@ class NativeHook : HookEntry.HookHandler {
                     }
                 }
             )
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Frida 进程检查失败: ${e.message}")
         }
     }
@@ -490,10 +490,10 @@ class NativeHook : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.logDebug("$TAG: Frida 库检测完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Frida 库检测失败: ${e.message}")
         }
     }
@@ -507,9 +507,12 @@ class NativeHook : HookEntry.HookHandler {
         try {
             val socketClass = Socket::class.java
 
+            // Android 的 Socket 没有 connect(InetSocketAddress) 重载（2026-10-29 反射实测：
+            // 只有 connect(SocketAddress) 与 connect(SocketAddress,int)），原来写死 InetSocketAddress
+            // 抛 NoSuchMethodError 把整个 NativeHook 带崩。
             XposedHelpers.findAndHookMethod(
                 socketClass, "connect",
-                InetSocketAddress::class.java,
+                java.net.SocketAddress::class.java,
                 object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         val addr = param.args[0] as? InetSocketAddress ?: return
@@ -537,10 +540,10 @@ class NativeHook : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.log("$TAG: Socket.connect 拦截完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Socket.connect Hook 失败: ${e.message}")
         }
     }
@@ -590,7 +593,7 @@ class NativeHook : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             // Hook Runtime.loadLibrary
             try {
@@ -605,10 +608,10 @@ class NativeHook : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.logDebug("$TAG: dlopen 监控已启动")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: dlopen 监控失败: ${e.message}")
         }
     }
@@ -700,7 +703,7 @@ class NativeHook : HookEntry.HookHandler {
                         param.result = tamperSecurityString(str).toByteArray()
                         HookUtils.logDebug("$TAG: 篡改 native byte[] 返回值")
                     }
-                } catch (_: Exception) {}
+                } catch (_: Throwable) {}
             }
             is Map<*, *> -> {
                 if (result is MutableMap<*, *>) {

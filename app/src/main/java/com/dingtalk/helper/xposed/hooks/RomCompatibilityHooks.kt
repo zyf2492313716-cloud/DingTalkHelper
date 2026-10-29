@@ -4,6 +4,7 @@ import android.os.Build
 import com.dingtalk.helper.utils.ConfigManager
 import com.dingtalk.helper.xposed.HookEntry
 import com.dingtalk.helper.xposed.utils.Constants
+import com.dingtalk.helper.xposed.utils.RealDeviceInfo
 import com.dingtalk.helper.xposed.utils.HookUtils
 import de.robv.android.xposed.XC_MethodReplacement
 import de.robv.android.xposed.XposedHelpers
@@ -22,17 +23,18 @@ class RomCompatibilityHooks : HookEntry.HookHandler {
         private const val TAG = "${Constants.LOG_PREFIX}:RomCompat"
 
         private val ROM_TYPE by lazy {
+            RealDeviceInfo.capture()
             when {
-                Build.DISPLAY.contains("MIUI", true) ||
-                Build.MANUFACTURER.equals("Xiaomi", true) -> "MIUI"
-                Build.DISPLAY.contains("ColorOS", true) ||
-                Build.MANUFACTURER.equals("OPPO", true) -> "ColorOS"
-                Build.DISPLAY.contains("Harmony", true) ||
-                Build.MANUFACTURER.equals("HUAWEI", true) -> "HarmonyOS"
-                Build.DISPLAY.contains("OriginOS", true) ||
-                Build.MANUFACTURER.equals("vivo", true) -> "OriginOS"
-                Build.DISPLAY.contains("OneUI", true) ||
-                Build.MANUFACTURER.equals("samsung", true) -> "OneUI"
+                RealDeviceInfo.display.contains("MIUI", true) ||
+                RealDeviceInfo.manufacturer.equals("Xiaomi", true) -> "MIUI"
+                RealDeviceInfo.display.contains("ColorOS", true) ||
+                RealDeviceInfo.manufacturer.equals("OPPO", true) -> "ColorOS"
+                RealDeviceInfo.display.contains("Harmony", true) ||
+                RealDeviceInfo.manufacturer.equals("HUAWEI", true) -> "HarmonyOS"
+                RealDeviceInfo.display.contains("OriginOS", true) ||
+                RealDeviceInfo.manufacturer.equals("vivo", true) -> "OriginOS"
+                RealDeviceInfo.display.contains("OneUI", true) ||
+                RealDeviceInfo.manufacturer.equals("samsung", true) -> "OneUI"
                 else -> "AOSP"
             }
         }
@@ -41,7 +43,7 @@ class RomCompatibilityHooks : HookEntry.HookHandler {
     override fun hook(lpparam: XC_LoadPackage.LoadPackageParam) {
         if (!ConfigManager.isEnabled()) return
 
-        HookUtils.log("$TAG: 检测到 ROM 类型: $ROM_TYPE")
+        HookUtils.log("$TAG: 检测到 ROM 类型: $ROM_TYPE（真机快照 manufacturer=${RealDeviceInfo.manufacturer} display=${RealDeviceInfo.display}）")
 
         when (ROM_TYPE) {
             "MIUI" -> hookMIUI(lpparam)
@@ -76,7 +78,7 @@ class RomCompatibilityHooks : HookEntry.HookHandler {
             ))
 
             HookUtils.log("$TAG: MIUI 兼容性 Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: MIUI 兼容性 Hook 失败: ${e.message}")
         }
     }
@@ -100,7 +102,7 @@ class RomCompatibilityHooks : HookEntry.HookHandler {
             ))
 
             HookUtils.log("$TAG: ColorOS 兼容性 Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: ColorOS 兼容性 Hook 失败: ${e.message}")
         }
     }
@@ -117,7 +119,7 @@ class RomCompatibilityHooks : HookEntry.HookHandler {
             ))
 
             HookUtils.log("$TAG: HarmonyOS 兼容性 Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: HarmonyOS 兼容性 Hook 失败: ${e.message}")
         }
     }
@@ -134,7 +136,7 @@ class RomCompatibilityHooks : HookEntry.HookHandler {
             ))
 
             HookUtils.log("$TAG: OriginOS 兼容性 Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: OriginOS 兼容性 Hook 失败: ${e.message}")
         }
     }
@@ -152,7 +154,7 @@ class RomCompatibilityHooks : HookEntry.HookHandler {
             ))
 
             HookUtils.log("$TAG: OneUI 兼容性 Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: OneUI 兼容性 Hook 失败: ${e.message}")
         }
     }

@@ -189,7 +189,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
             hookVpnHiding(lpparam)
 
             HookUtils.log("$TAG: 高级反检测 Hook 注入完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: 高级反检测 Hook 注入失败: ${e.message}")
             if (Constants.DEBUG_MODE) {
                 e.printStackTrace()
@@ -241,7 +241,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                                 val activityInfo = XposedHelpers.getObjectField(resolveInfo, "activityInfo")
                                 val pn = XposedHelpers.getObjectField(activityInfo, "packageName") as? String ?: ""
                                 pn !in HIDDEN_PACKAGES
-                            } catch (_: Exception) {
+                            } catch (_: Throwable) {
                                 true
                             }
                         }
@@ -293,7 +293,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                                 val serviceInfo = XposedHelpers.getObjectField(resolveInfo, "serviceInfo")
                                 val pn = XposedHelpers.getObjectField(serviceInfo, "packageName") as? String ?: ""
                                 pn !in HIDDEN_PACKAGES
-                            } catch (_: Exception) {
+                            } catch (_: Throwable) {
                                 true
                             }
                         }
@@ -302,7 +302,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: PackageManager 增强过滤完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: PackageManager 增强过滤失败: ${e.message}")
         }
     }
@@ -368,10 +368,10 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.log("$TAG: ApplicationInfo.flags 隐藏完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: ApplicationInfo.flags 隐藏失败: ${e.message}")
         }
     }
@@ -411,7 +411,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                 }
             )
             HookUtils.logDebug("$TAG: Settings.Secure.getInt Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Settings.Secure.getInt Hook 失败: ${e.message}")
         }
     }
@@ -437,7 +437,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                 }
             )
             HookUtils.logDebug("$TAG: Settings.Secure.getString Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Settings.Secure.getString Hook 失败: ${e.message}")
         }
     }
@@ -463,7 +463,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                 }
             )
             HookUtils.logDebug("$TAG: Settings.Global.getInt Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Settings.Global.getInt Hook 失败: ${e.message}")
         }
     }
@@ -489,7 +489,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                 }
             )
             HookUtils.logDebug("$TAG: Settings.Global.getString Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Settings.Global.getString Hook 失败: ${e.message}")
         }
     }
@@ -515,7 +515,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                 }
             )
             HookUtils.logDebug("$TAG: Settings.System.getInt Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Settings.System.getInt Hook 失败: ${e.message}")
         }
     }
@@ -542,7 +542,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                     }
                 }
             )
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     /**
@@ -565,7 +565,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                     }
                 }
             )
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     // ==================== 3. 网络信息伪装 ====================
@@ -595,7 +595,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: NetworkInterface Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: NetworkInterface Hook 失败: ${e.message}")
         }
     }
@@ -623,7 +623,29 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                                 if (mapped != rawIp) {
                                     XposedHelpers.setIntField(wifiInfo, "mIpAddress", mapped)
                                 }
-                            } catch (_: Exception) {}
+                            } catch (_: Throwable) {}
+                        }
+
+                        // WiFi 身份兜底（字段级）：Android 12 的 getSSID() 读 mWifiSsid 字段，
+                        // getBSSID() 读 mBSSID；方法级 hook 在个别运行时下不生效时靠这里兜底。
+                        // 实测（2026-10-29）：不设时读出来是 "<unknown ssid>" + 02:00:00:00:00:00，
+                        // 后者是 Android 模拟器默认 BSSID，比不伪装更显眼。
+                        try {
+                            val curBssid = XposedHelpers.getObjectField(wifiInfo, "mBSSID") as? String
+                            if (curBssid.isNullOrEmpty() ||
+                                curBssid == Constants.EMULATOR_WIFI_BSSID_DEFAULT
+                            ) {
+                                XposedHelpers.setObjectField(wifiInfo, "mBSSID", Constants.FAKE_WIFI_BSSID)
+                            }
+                            // mWifiSsid 是对象字段；能拿到就替换成假 SSID，拿不到就跳过
+                            XposedHelpers.setObjectField(
+                                wifiInfo, "mWifiSsid",
+                                XposedHelpers.callStaticMethod(
+                                    XposedHelpers.findClass("android.net.wifi.WifiSsid", lpparam.classLoader),
+                                    "createFromAsciiEncoded", Constants.FAKE_WIFI_SSID
+                                )
+                            )
+                        } catch (_: Throwable) {
                         }
 
                         // 隐藏异常的 linkSpeed（模拟器可能返回 0）
@@ -635,7 +657,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: WifiManager Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: WifiManager Hook 失败: ${e.message}")
         }
     }
@@ -659,7 +681,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                 }
             )
             HookUtils.log("$TAG: WifiInfo.getIpAddress Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: WifiInfo.getIpAddress Hook 失败: ${e.message}")
         }
     }
@@ -691,7 +713,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                 }
             )
             HookUtils.log("$TAG: InetAddress Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: InetAddress Hook 失败: ${e.message}")
         }
     }
@@ -723,7 +745,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                     }
                 }
             )
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: NetworkInterface.getInetAddresses Hook 失败: ${e.message}")
         }
         try {
@@ -743,13 +765,13 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                                     ?: return@map ia
                                 addrField.set(ia, InetAddress.getByAddress(FakeDataProvider.fakeBytesFor(kind)))
                                 ia
-                            } catch (_: Exception) { ia }
+                            } catch (_: Throwable) { ia }
                         }
                         param.result = out
                     }
                 }
             )
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             // 该 ROM 未实现此方法时正常失败，不影响其它 hook
         }
         HookUtils.log("$TAG: NetworkInterface 地址 Hook 完成")
@@ -773,7 +795,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                             LinkAddress::class.java.getDeclaredConstructor(
                                 InetAddress::class.java, Int::class.javaPrimitiveType
                             ).apply { isAccessible = true }
-                        } catch (_: Exception) {
+                        } catch (_: Throwable) {
                             null
                         }
                         val out = list.map { el ->
@@ -785,7 +807,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                                     InetAddress.getByAddress(FakeDataProvider.fakeBytesFor(kind)),
                                     la.prefixLength
                                 )
-                            } catch (_: Exception) {
+                            } catch (_: Throwable) {
                                 null
                             }
                             fake ?: la
@@ -795,7 +817,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                 }
             )
             HookUtils.log("$TAG: LinkProperties Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: LinkProperties Hook 失败: ${e.message}")
         }
     }
@@ -837,7 +859,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             // Hook getAllNetworkInfo()
             XposedHelpers.findAndHookMethod(
@@ -856,7 +878,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: ConnectivityManager Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: ConnectivityManager Hook 失败: ${e.message}")
         }
     }
@@ -879,13 +901,13 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                         param.result = processes.filter { proc ->
                             val processName = try {
                                 XposedHelpers.getObjectField(proc, "processName") as? String ?: ""
-                            } catch (_: Exception) {
+                            } catch (_: Throwable) {
                                 ""
                             }
                             val pkgList = try {
                                 @Suppress("UNCHECKED_CAST")
                                 XposedHelpers.getObjectField(proc, "pkgList") as? Array<String> ?: emptyArray()
-                            } catch (_: Exception) {
+                            } catch (_: Throwable) {
                                 emptyArray()
                             }
 
@@ -914,17 +936,17 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                                     val pkgName = XposedHelpers.getObjectField(serviceName, "packageName") as? String ?: ""
                                     !HIDDEN_PROCESS_KEYWORDS.any { className.lowercase().contains(it) } &&
                                         pkgName !in HIDDEN_PACKAGES
-                                } catch (_: Exception) {
+                                } catch (_: Throwable) {
                                     true
                                 }
                             }
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.log("$TAG: ActivityManager 进程信息过滤完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: ActivityManager 进程信息过滤失败: ${e.message}")
         }
     }
@@ -980,7 +1002,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             // Hook exec(String[], String[])
             try {
@@ -997,7 +1019,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             // Hook exec(String, String[], File)
             try {
@@ -1013,7 +1035,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             // Hook exec(String[], String[], File)
             try {
@@ -1030,10 +1052,10 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.log("$TAG: Runtime.exec 敏感路径拦截完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: Runtime.exec 敏感路径拦截失败: ${e.message}")
         }
     }
@@ -1058,13 +1080,13 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                                 field.set(param.thisObject, listOf("echo", ""))
                                 HookUtils.logDebug("$TAG: 阻止 ProcessBuilder 敏感命令: $cmdStr")
                             }
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
             )
 
             HookUtils.log("$TAG: ProcessBuilder 敏感路径拦截完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: ProcessBuilder 敏感路径拦截失败: ${e.message}")
         }
     }
@@ -1087,7 +1109,7 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: Build.getSerial() Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Build.getSerial() Hook 失败: ${e.message}")
         }
     }
@@ -1129,16 +1151,16 @@ class AdvancedAntiDetectionHooks : HookEntry.HookHandler {
                             param.result = processes.filter { proc ->
                                 val processName = try {
                                     XposedHelpers.getObjectField(proc, "processName") as? String ?: ""
-                                } catch (_: Exception) { "" }
+                                } catch (_: Throwable) { "" }
                                 !VPN_PROCESS_KEYWORDS.any { processName.lowercase().contains(it) }
                             }
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.log("$TAG: VPN/代理痕迹隐藏完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: VPN/代理痕迹隐藏失败: ${e.message}")
         }
     }

@@ -88,12 +88,28 @@ class RiskControlHooks : HookEntry.HookHandler {
 
         HookUtils.log("$TAG: 开始注入风控数据拦截 Hook")
 
-        hookNativeLibLoading(lpparam)
-        hookDataCollection(lpparam)
-        hookDeviceInfoCollectors(lpparam)
-        hookSecurityClasses(lpparam)
-        hookEncryptFunctions(lpparam)
-        hookSignatureVerification(lpparam)
+        // 2026-10-29：分段隔离（同 SafeguardHooks）。实测 hookSecurityClasses 里
+        // 用 boot classloader 找类抛 NoClassDefFoundError，把后面几段全带走了。
+        val steps = listOf<Pair<String, () -> Unit>>(
+            "Native 库加载" to { hookNativeLibLoading(lpparam) },
+            "数据采集" to { hookDataCollection(lpparam) },
+            "设备信息采集" to { hookDeviceInfoCollectors(lpparam) },
+            "安全类" to { hookSecurityClasses(lpparam) },
+            "加密函数" to { hookEncryptFunctions(lpparam) },
+            "签名校验" to { hookSignatureVerification(lpparam) }
+        )
+        var ok = 0
+        var bad = 0
+        for ((name, step) in steps) {
+            try {
+                step()
+                ok++
+            } catch (e: Throwable) {
+                bad++
+                HookUtils.log("$TAG: 分段[$name] 跳过: ${e.javaClass.simpleName}")
+            }
+        }
+        HookUtils.log("$TAG: 风控 Hook 注入完成（分段成功 $ok / 失败 $bad）")
     }
 
     // ==================== Native 库加载拦截 ====================
@@ -114,7 +130,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                 }
             )
             HookUtils.logDebug("$TAG: System.loadLibrary Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: System.loadLibrary Hook 失败: ${e.message}")
         }
 
@@ -133,7 +149,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                 }
             )
             HookUtils.logDebug("$TAG: System.load Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: System.load Hook 失败: ${e.message}")
         }
 
@@ -141,18 +157,18 @@ class RiskControlHooks : HookEntry.HookHandler {
             val runtimeClass = Runtime::class.java
             XposedHelpers.findAndHookMethod(
                 runtimeClass, "loadLibrary",
-                ClassLoader::class.java, String::class.java,
+                String::class.java, ClassLoader::class.java,
                 object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
-                        val libName = (param.args[1] as? String)?.lowercase() ?: return
+                        val libName = (param.args[0] as? String)?.lowercase() ?: return
                         if (BLOCKED_NATIVE_LIBS.any { libName.contains(it) }) {
-                            HookUtils.log("$TAG: 阻止 Runtime.loadLibrary 加载风控库: ${param.args[1]}")
-                            param.args[1] = "nonexistent_blocked_lib_${System.currentTimeMillis()}"
+                            HookUtils.log("$TAG: 阻止 Runtime.loadLibrary 加载风控库: ${param.args[0]}")
+                            param.args[0] = "nonexistent_blocked_lib_${System.currentTimeMillis()}"
                         }
                     }
                 }
             )
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Runtime.loadLibrary Hook 失败: ${e.message}")
         }
 
@@ -172,7 +188,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                 }
             )
             HookUtils.logDebug("$TAG: Runtime.load Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Runtime.load Hook 失败: ${e.message}")
         }
 
@@ -197,7 +213,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                     }
                 }
             )
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
 
         // Hook Runtime.exec(String[])
         try {
@@ -216,7 +232,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                     }
                 }
             )
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
 
         // Hook Runtime.exec(String, String[])
         try {
@@ -233,7 +249,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                     }
                 }
             )
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
 
         // Hook ProcessBuilder 构造 + start
         try {
@@ -249,11 +265,11 @@ class RiskControlHooks : HookEntry.HookHandler {
                                 HookUtils.log("$TAG: 阻止敏感 ProcessBuilder: ${cmdStr.take(120)}")
                                 XposedHelpers.setObjectField(param.thisObject, "command", listOf("echo", "blocked"))
                             }
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
             )
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
 
         HookUtils.logDebug("$TAG: Runtime.exec/ProcessBuilder Hook 完成")
     }
@@ -323,7 +339,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                     }
                 } catch (_: ClassNotFoundException) {
                     continue
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     HookUtils.logDebug("$TAG: 数据收集类 Hook 失败 $className: ${e.message}")
                 }
             }
@@ -382,7 +398,7 @@ class RiskControlHooks : HookEntry.HookHandler {
             for (method in listOf("getDeviceId", "getImei", "getSubscriberId", "getSimSerialNumber")) {
                 hookMethodReturnString(telephonyClass, method, EmulatorHooks.getRandomIMEI())
             }
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
 
         try {
             val wifiInfoClass = XposedHelpers.findClass("android.net.wifi.WifiInfo", classLoader)
@@ -394,7 +410,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                     }
                 }
             )
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     private fun hookEnvironmentCollection(classLoader: ClassLoader) {
@@ -521,7 +537,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                 hookSecurityClassByMethods(clazz, Constants.LBSWUA_REPORT_METHODS, "lbswua")
                 hookedCount++
                 HookUtils.log("$TAG: 动态 Hook lbswua 类: ${clazz.name}")
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookUtils.logDebug("$TAG: Hook lbswua 类失败 ${clazz.name}: ${e.message}")
             }
         }
@@ -532,7 +548,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                 hookSecurityClassByMethods(clazz, Constants.DDSEC_GENERATE_METHODS, "ddsec")
                 hookedCount++
                 HookUtils.log("$TAG: 动态 Hook ddsec 类: ${clazz.name}")
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookUtils.logDebug("$TAG: Hook ddsec 类失败 ${clazz.name}: ${e.message}")
             }
         }
@@ -543,7 +559,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                 hookSecurityClassByMethods(clazz, Constants.RISK_CHECK_METHODS, "riskcontrol")
                 hookedCount++
                 HookUtils.log("$TAG: 动态 Hook 风控检测类: ${clazz.name}")
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookUtils.logDebug("$TAG: Hook 风控检测类失败 ${clazz.name}: ${e.message}")
             }
         }
@@ -564,7 +580,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                     HookUtils.logDebug("$TAG: 成功 Hook 风控类: $className")
                 } catch (_: ClassNotFoundException) {
                     continue
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     HookUtils.logDebug("$TAG: Hook 风控类失败 $className: ${e.message}")
                 }
             }
@@ -613,7 +629,7 @@ class RiskControlHooks : HookEntry.HookHandler {
     private fun hookMapParameterMethods(clazz: Class<*>, className: String) {
         val methods = try {
             clazz.declaredMethods
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             return
         }
 
@@ -634,7 +650,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                             }
                         }
                     )
-                } catch (_: Exception) {}
+                } catch (_: Throwable) {}
             }
         }
     }
@@ -642,7 +658,7 @@ class RiskControlHooks : HookEntry.HookHandler {
     private fun hookAllDeclaredMethods(clazz: Class<*>, className: String) {
         val methods = try {
             clazz.declaredMethods
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             return
         }
 
@@ -665,7 +681,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                         }
                     )
                 } catch (_: NoSuchMethodError) {}
-                catch (_: Exception) {}
+                catch (_: Throwable) {}
             }
         }
     }
@@ -705,7 +721,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                             object : XC_MethodHook() {
                                 override fun beforeHookedMethod(param: MethodHookParam) {
                                     val input = param.args[0] as? ByteArray ?: return
-                                    val str = try { String(input) } catch (_: Exception) { return }
+                                    val str = try { String(input) } catch (_: Throwable) { return }
                                     if (isSecurityData(str)) {
                                         param.args[0] = tamperSecurityData(str).toByteArray()
                                         HookUtils.logDebug("$TAG: 篡改加密 byte[] 输入: ${clazz.name}.$methodName")
@@ -749,7 +765,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                                 object : XC_MethodHook() {
                                     override fun beforeHookedMethod(param: MethodHookParam) {
                                         val input = param.args[0] as? ByteArray ?: return
-                                        val str = try { String(input) } catch (_: Exception) { return }
+                                        val str = try { String(input) } catch (_: Throwable) { return }
                                         if (isSecurityData(str)) {
                                             param.args[0] = tamperSecurityData(str).toByteArray()
                                             HookUtils.logDebug("$TAG: 篡改加密 byte[] 输入: $className.$methodName")
@@ -829,7 +845,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         try {
                             handler(param)
-                        } catch (e: Exception) {
+                        } catch (e: Throwable) {
                             HookUtils.logDebug("$TAG: 处理方法结果失败: ${e.message}")
                         }
                     }
@@ -848,7 +864,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                                 if (data != null) {
                                     tamperMapRecursive(data)
                                 }
-                            } catch (e: Exception) {
+                            } catch (e: Throwable) {
                                 HookUtils.logDebug("$TAG: 处理Map参数失败: ${e.message}")
                             }
                         }
@@ -863,7 +879,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                             override fun afterHookedMethod(param: MethodHookParam) {
                                 try {
                                     handler(param)
-                                } catch (e: Exception) {
+                                } catch (e: Throwable) {
                                     HookUtils.logDebug("$TAG: 处理String方法结果失败: ${e.message}")
                                 }
                             }
@@ -886,7 +902,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                 }
             )
         } catch (_: NoSuchMethodError) {}
-        catch (_: Exception) {}
+        catch (_: Throwable) {}
     }
 
     private fun hookMethodReturnBool(clazz: Class<*>, methodName: String, fakeValue: Boolean) {
@@ -901,7 +917,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                 }
             )
         } catch (_: NoSuchMethodError) {}
-        catch (_: Exception) {}
+        catch (_: Throwable) {}
     }
 
     // ==================== 数据篡改核心逻辑 ====================
@@ -939,7 +955,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                     result.forEach { list.add(it) }
                     tamperListRecursive(list as MutableList<Any>)
                     param.result = list
-                } catch (_: Exception) {}
+                } catch (_: Throwable) {}
             }
         }
     }
@@ -1030,7 +1046,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                 is MutableMap<*, *> -> {
                     try {
                         tamperMapRecursive(value as MutableMap<Any, Any>)
-                    } catch (_: Exception) {}
+                    } catch (_: Throwable) {}
                 }
                 is Map<*, *> -> {
                     try {
@@ -1043,12 +1059,12 @@ class RiskControlHooks : HookEntry.HookHandler {
                         src.forEach { (k, v) -> mutableValue[k] = v }
                         tamperMapRecursive(mutableValue as MutableMap<Any, Any>)
                         entry.setValue(mutableValue)
-                    } catch (_: Exception) {}
+                    } catch (_: Throwable) {}
                 }
                 is MutableList<*> -> {
                     try {
                         tamperListRecursive(value as MutableList<Any>)
-                    } catch (_: Exception) {}
+                    } catch (_: Throwable) {}
                 }
                 is List<*> -> {
                     try {
@@ -1056,7 +1072,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                         (value as List<*>).forEach { mutableList.add(it) }
                         tamperListRecursive(mutableList as MutableList<Any>)
                         entry.setValue(mutableList)
-                    } catch (_: Exception) {}
+                    } catch (_: Throwable) {}
                 }
             }
 
@@ -1085,7 +1101,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                 is MutableMap<*, *> -> {
                     try {
                         tamperMapRecursive(item as MutableMap<Any, Any>)
-                    } catch (_: Exception) {}
+                    } catch (_: Throwable) {}
                 }
                 is Map<*, *> -> {
                     try {
@@ -1098,12 +1114,12 @@ class RiskControlHooks : HookEntry.HookHandler {
                         src.forEach { (k, v) -> mutableItem[k] = v }
                         tamperMapRecursive(mutableItem as MutableMap<Any, Any>)
                         list[i] = mutableItem
-                    } catch (_: Exception) {}
+                    } catch (_: Throwable) {}
                 }
                 is MutableList<*> -> {
                     try {
                         tamperListRecursive(item as MutableList<Any>)
-                    } catch (_: Exception) {}
+                    } catch (_: Throwable) {}
                 }
                 is List<*> -> {
                     try {
@@ -1111,7 +1127,7 @@ class RiskControlHooks : HookEntry.HookHandler {
                         (item as List<*>).forEach { mutableItem.add(it) }
                         tamperListRecursive(mutableItem as MutableList<Any>)
                         list[i] = mutableItem
-                    } catch (_: Exception) {}
+                    } catch (_: Throwable) {}
                 }
             }
         }

@@ -94,7 +94,7 @@ class DingTalkCompatHooks : HookEntry.HookHandler {
             val minor = parts.getOrElse(1) { "0" }.toIntOrNull() ?: 0
             val patch = parts.getOrElse(2) { "0" }.toIntOrNull() ?: 0
             DingTalkVersion(versionName, versionCode, major, minor, patch)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: 获取钉钉版本失败: ${e.message}")
             null
         }
@@ -122,7 +122,7 @@ class DingTalkCompatHooks : HookEntry.HookHandler {
     private fun hookRuntimeExecBlockMaps(lpparam: XC_LoadPackage.LoadPackageParam) {
         val runtimeClass = try {
             XposedHelpers.findClass("java.lang.Runtime", lpparam.classLoader)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             HookUtils.logDebug("$TAG: 找不到 Runtime 类")
             return
         }
@@ -141,7 +141,7 @@ class DingTalkCompatHooks : HookEntry.HookHandler {
                 }
             )
             HookUtils.logDebug("$TAG: Runtime.exec(String) Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Runtime.exec(String) Hook 失败: ${e.message}")
         }
 
@@ -159,7 +159,7 @@ class DingTalkCompatHooks : HookEntry.HookHandler {
                 }
             )
             HookUtils.logDebug("$TAG: Runtime.exec(String[]) Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Runtime.exec(String[]) Hook 失败: ${e.message}")
         }
 
@@ -177,7 +177,7 @@ class DingTalkCompatHooks : HookEntry.HookHandler {
                     }
                 }
             )
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
 
         try {
             XposedHelpers.findAndHookMethod(
@@ -194,13 +194,13 @@ class DingTalkCompatHooks : HookEntry.HookHandler {
                     }
                 }
             )
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     private fun hookProcessBuilderBlockMaps(lpparam: XC_LoadPackage.LoadPackageParam) {
         val pbClass = try {
             XposedHelpers.findClass("java.lang.ProcessBuilder", lpparam.classLoader)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             HookUtils.logDebug("$TAG: 找不到 ProcessBuilder 类")
             return
         }
@@ -218,12 +218,12 @@ class DingTalkCompatHooks : HookEntry.HookHandler {
                                 field.set(param.thisObject, listOf("echo", ""))
                                 HookUtils.logDebug("$TAG: [ProcessBuilder] 阻止读取 /proc/self/maps")
                             }
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
             )
             HookUtils.logDebug("$TAG: ProcessBuilder.start Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: ProcessBuilder.start Hook 失败: ${e.message}")
         }
     }
@@ -270,13 +270,13 @@ class DingTalkCompatHooks : HookEntry.HookHandler {
                             if (filtered.size != trace.size) {
                                 traceField.set(param.thisObject, filtered)
                             }
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
             )
 
             HookUtils.log("$TAG: StackTrace 过滤 Hook 完成 (策略=$strategy)")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: StackTrace 过滤 Hook 失败: ${e.message}")
         }
     }
@@ -343,7 +343,7 @@ class DingTalkCompatHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: Class.forName 风控类检测 Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: Class.forName Hook 失败: ${e.message}")
         }
     }
@@ -379,7 +379,7 @@ class DingTalkCompatHooks : HookEntry.HookHandler {
                 }
             )
             HookUtils.logDebug("$TAG: System.exit Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: System.exit Hook 失败: ${e.message}")
         }
     }
@@ -409,7 +409,7 @@ class DingTalkCompatHooks : HookEntry.HookHandler {
                 }
             )
             HookUtils.logDebug("$TAG: Process.killProcess Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Process.killProcess Hook 失败: ${e.message}")
         }
 
@@ -441,7 +441,7 @@ class DingTalkCompatHooks : HookEntry.HookHandler {
                 }
             )
             HookUtils.logDebug("$TAG: Runtime.exit/halt Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Runtime.exit/halt Hook 失败: ${e.message}")
         }
     }

@@ -3,6 +3,7 @@ package com.dingtalk.helper.xposed
 import android.content.Context
 import com.dingtalk.helper.xposed.hooks.*
 import com.dingtalk.helper.xposed.utils.Constants
+import com.dingtalk.helper.xposed.utils.RealDeviceInfo
 import com.dingtalk.helper.xposed.utils.HookUtils
 import com.dingtalk.helper.utils.ConfigManager
 import de.robv.android.xposed.IXposedHookLoadPackage
@@ -50,6 +51,8 @@ class HookEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
 
         try {
             initModuleContext(lpparam)
+            // 必须在任何机型伪装之前抓真机信息（ROM 判定依赖它）
+            RealDeviceInfo.capture()
 
             if (!ConfigManager.isEnabled()) {
                 HookUtils.log("$TAG: 模块未启用，跳过注入")

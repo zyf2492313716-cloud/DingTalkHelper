@@ -71,7 +71,7 @@ class WifiHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: WifiManager Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: WifiManager Hook 失败: ${e.message}")
         }
     }
@@ -92,9 +92,11 @@ class WifiHooks : HookEntry.HookHandler {
                 "getSSID",
                 object : XC_MethodReplacement() {
                     override fun replaceHookedMethod(param: MethodHookParam): Any {
+                        // 2026-10-29：用户没配 SSID 时不再回落到模拟器原值（"<unknown ssid>"），
+                        // 而是给一个家用路由器形状的假 SSID —— 不配就等于没伪装。
                         val correlated = ConfigManager.getCorrelatedWifiInfo()
-                        return if (correlated.ssid.isNotEmpty()) "\"${correlated.ssid}\"" else
-                            XposedBridge.invokeOriginalMethod(param.method, param.thisObject, param.args)
+                        val ssid = correlated.ssid.ifEmpty { Constants.FAKE_WIFI_SSID }
+                        return "\"$ssid\""
                     }
                 }
             )
@@ -106,8 +108,8 @@ class WifiHooks : HookEntry.HookHandler {
                 object : XC_MethodReplacement() {
                     override fun replaceHookedMethod(param: MethodHookParam): Any {
                         val correlated = ConfigManager.getCorrelatedWifiInfo()
-                        return if (correlated.bssid.isNotEmpty()) correlated.bssid else
-                            XposedBridge.invokeOriginalMethod(param.method, param.thisObject, param.args)
+                        // 模拟器默认 BSSID（02:00:00:00:00:00）是硬特征，必须换掉
+                        return correlated.bssid.ifEmpty { Constants.FAKE_WIFI_BSSID }
                     }
                 }
             )
@@ -166,7 +168,7 @@ class WifiHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: WifiInfo Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: WifiInfo Hook 失败: ${e.message}")
         }
     }
@@ -210,7 +212,7 @@ class WifiHooks : HookEntry.HookHandler {
             )
 
             HookUtils.log("$TAG: ScanResults Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: ScanResults Hook 失败: ${e.message}")
         }
     }
@@ -233,7 +235,7 @@ class WifiHooks : HookEntry.HookHandler {
                 connectedSsid = correlated.ssid,
                 connectedBssid = correlated.bssid
             )
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: 生成扫描结果失败: ${e.message}")
             // 回退：至少返回已连接的 WiFi
             createMinimalScanResult(correlated)
@@ -280,7 +282,7 @@ class WifiHooks : HookEntry.HookHandler {
                 val rssiField = WifiInfo::class.java.getDeclaredField("mRssi")
                 rssiField.isAccessible = true
                 rssiField.setInt(wifiInfo, correlated.rssi)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 // 忽略
             }
 
@@ -289,7 +291,7 @@ class WifiHooks : HookEntry.HookHandler {
                 val freqField = WifiInfo::class.java.getDeclaredField("mFrequency")
                 freqField.isAccessible = true
                 freqField.setInt(wifiInfo, correlated.frequency)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 // 忽略
             }
 
@@ -299,11 +301,11 @@ class WifiHooks : HookEntry.HookHandler {
                     val randomizedField = WifiInfo::class.java.getDeclaredField("mIsRandomizedMac")
                     randomizedField.isAccessible = true
                     randomizedField.setBoolean(wifiInfo, false)
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     // 忽略
                 }
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: 修改 WifiInfo 失败: ${e.message}")
         }
     }

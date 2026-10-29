@@ -155,17 +155,9 @@ class AntiTraceHooks : HookEntry.HookHandler {
                 )
             } catch (_: Throwable) {}
 
-            // Hook Debug.getGlobalDebugger
-            try {
-                XposedHelpers.findAndHookMethod(
-                    debugClass, "getGlobalDebugger",
-                    object : XC_MethodHook() {
-                        override fun afterHookedMethod(param: MethodHookParam) {
-                            param.result = null
-                        }
-                    }
-                )
-            } catch (_: Throwable) {}
+            // Debug.getGlobalDebugger 在 Android 上不存在（2026-10-29 反射确认：
+            // Debug 只有 changeDebugPort/isDebuggerConnected/waitForDebugger/waitingForDebugger），已移除
+
 
             // Hook Debug.waitForDebugger
             try {

@@ -302,9 +302,7 @@ class EmulatorHooks : HookEntry.HookHandler {
     @Volatile
     private var appClassLoader: ClassLoader? = null
 
-    /** System.getProperty hook 的防重入标记（见 hookEmulatorDetection 内注释） */
-    private val inGetProperty = ThreadLocal<Boolean>()
-    private val inPropsGet = ThreadLocal<Boolean>()
+
 
     /**
      * 分段隔离注入。
@@ -401,10 +399,10 @@ class EmulatorHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.logDebug("$TAG: Build 属性已伪装")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: Build 属性伪装失败: ${e.message}")
         }
     }
@@ -495,7 +493,7 @@ class EmulatorHooks : HookEntry.HookHandler {
             )
 
             HookUtils.logDebug("$TAG: SystemProperties 已 Hook")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: SystemProperties Hook 失败: ${e.message}")
         }
     }
@@ -504,7 +502,7 @@ class EmulatorHooks : HookEntry.HookHandler {
         try {
             try {
                 XposedHelpers.setStaticBooleanField(Build::class.java, "IS_EMULATOR", false)
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             val emulatorChecks = listOf(
                 "isEmulator" to false,
@@ -534,37 +532,17 @@ class EmulatorHooks : HookEntry.HookHandler {
                                     }
                                 }
                             )
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
-                } catch (_: Exception) {}
+                } catch (_: Throwable) {}
             }
 
-            XposedHelpers.findAndHookMethod(
-                System::class.java, "getProperty", String::class.java,
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        val key = param.args[0] as? String ?: return
-                        // 防重入：取假值要读 SharedPreferences，而 Android 内部读 prefs
-                        // 也会调 System.getProperty -> 再进本 hook -> 无限递归。
-                        // 2026-10-29 LSPatch 实测正是这样把线程栈打爆（StackOverflowError, 栈 1036KB）。
-                        if (inGetProperty.get() == true) return
-                        inGetProperty.set(true)
-                        try {
-                            when (key) {
-                                "ro.kernel.qemu" -> param.result = "0"
-                                "ro.hardware" -> param.result = getDeviceHardware()
-                                "ro.product.model" -> param.result = getDeviceModel()
-                            }
-                        } catch (_: Throwable) {
-                        } finally {
-                            inGetProperty.set(false)
-                        }
-                    }
-                }
-            )
-
-            HookUtils.logDebug("$TAG: 模拟器检测方法已 Hook")
-        } catch (e: Exception) {
+            // 2026-10-29：删掉 System.getProperty 的钩子。实测它在 LSPatch 下会自递归
+            // （hook 体里读 SharedPreferences -> Android 内部又调 System.getProperty），
+            // 直接 StackOverflowError；而且 java.lang.System 是 boot 类，invokeOriginal 路径
+            // 本身也会绕回钩子。同样语义改由下面的 SystemProperties.get 钩子覆盖。
+HookUtils.logDebug("$TAG: 模拟器检测方法已 Hook")
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: 模拟器检测 Hook 失败: ${e.message}")
         }
     }
@@ -663,7 +641,7 @@ class EmulatorHooks : HookEntry.HookHandler {
             } catch (_: Throwable) {}
 
             HookUtils.logDebug("$TAG: 文件检测已 Hook")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: 文件检测 Hook 失败: ${e.message}")
         }
     }
@@ -727,10 +705,10 @@ class EmulatorHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.logDebug("$TAG: 传感器检测已 Hook")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: 传感器检测 Hook 失败: ${e.message}")
         }
     }
@@ -761,8 +739,8 @@ class EmulatorHooks : HookEntry.HookHandler {
                                 }
                             }
                         )
-                    } catch (_: Exception) {}
-                } catch (_: Exception) {}
+                    } catch (_: Throwable) {}
+                } catch (_: Throwable) {}
             }
 
             try {
@@ -774,7 +752,7 @@ class EmulatorHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             try {
                 XposedHelpers.findAndHookMethod(
@@ -785,7 +763,7 @@ class EmulatorHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             try {
                 XposedHelpers.findAndHookMethod(
@@ -796,7 +774,7 @@ class EmulatorHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             val operatorInfo = getOperatorInfoForLocation()
             val operatorOverrides = mapOf(
@@ -817,7 +795,7 @@ class EmulatorHooks : HookEntry.HookHandler {
                             }
                         }
                     )
-                } catch (_: Exception) {}
+                } catch (_: Throwable) {}
             }
 
             try {
@@ -829,7 +807,7 @@ class EmulatorHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             try {
                 XposedHelpers.findAndHookMethod(
@@ -840,10 +818,10 @@ class EmulatorHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.logDebug("$TAG: 电话状态检测已 Hook")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: 电话状态检测 Hook 失败: ${e.message}")
         }
     }
@@ -872,10 +850,10 @@ class EmulatorHooks : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.logDebug("$TAG: 硬件检测已 Hook")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: 硬件检测 Hook 失败: ${e.message}")
         }
     }
@@ -946,7 +924,7 @@ class EmulatorHooks : HookEntry.HookHandler {
             )
 
             HookUtils.logDebug("$TAG: Settings 检测已 Hook")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: Settings 检测 Hook 失败: ${e.message}")
         }
     }
@@ -954,7 +932,7 @@ class EmulatorHooks : HookEntry.HookHandler {
     private fun hookNativeProperties() {
         try {
             HookUtils.logDebug("$TAG: Native 属性读取已处理 (通过 SystemProperties Hook)")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: Native 属性读取处理失败: ${e.message}")
         }
     }
@@ -1001,7 +979,7 @@ class EmulatorHooks : HookEntry.HookHandler {
                     simCountryIso = "cn"
                 )
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             OperatorInfo(
                 networkOperator = "46000",
                 networkOperatorName = "中国移动",
@@ -1086,7 +1064,7 @@ class EmulatorHooks : HookEntry.HookHandler {
             )
 
             HookUtils.logDebug("$TAG: NetworkInterface 检测已 Hook")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: NetworkInterface Hook 失败: ${e.message}")
         }
     }

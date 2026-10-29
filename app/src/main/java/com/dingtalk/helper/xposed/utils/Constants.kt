@@ -371,6 +371,12 @@ object Constants {
     const val FAKE_IP_HOST = "192.168.1.100"
     const val FAKE_IP_GATEWAY = "192.168.1.1"
     // QEMU 虚拟网卡 OUI 前缀 → 华为家用路由 OUI（arp 表里两处一起换）
+    // WiFi 身份假值。实测（2026-10-29）：不配这两项时 getSSID() 返回 "<unknown ssid>"、
+    // getBSSID() 返回 02:00:00:00:00:00 —— 后者正是 Android 模拟器默认 BSSID，比不伪装更显眼。
+    // SSID 各厂商家门口路由器常见形如 HUAWEI-XXXX；BSSID 用华为 OUI 段。
+    const val FAKE_WIFI_SSID = "HUAWEI-5G-A8F2"
+    const val FAKE_WIFI_BSSID = "a4:50:46:8f:2c:1e"
+    const val EMULATOR_WIFI_BSSID_DEFAULT = "02:00:00:00:00:00"
     const val EMULATOR_MAC_OUI = "52:54:00"
     const val FAKE_MAC_OUI = "00:e0:fc"
     // /proc/net/* 里的地址是**小端 %08X**（实测：10.0.2.15 -> "0F02000A"、

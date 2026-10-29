@@ -175,7 +175,7 @@ class GnssHooks : HookEntry.HookHandler {
             }
 
             XposedHelpers.findAndHookMethod(
-                gnssStatusClass, "getUsedInFixCount",
+                gnssStatusClass, "usedInFix", Int::class.javaPrimitiveType,
                 object : XC_MethodReplacement() {
                     override fun replaceHookedMethod(param: MethodHookParam): Any {
                         return satellites.count { it.usedInFix }
@@ -207,7 +207,7 @@ class GnssHooks : HookEntry.HookHandler {
         } catch (e: NoSuchMethodError) {
             HookLogger.logFailure("GnssStatus", "方法不存在: ${e.message}")
 
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("GnssStatus", "未知错误", e)
         }
     }
@@ -246,7 +246,7 @@ class GnssHooks : HookEntry.HookHandler {
         } catch (e: NoSuchMethodError) {
             HookLogger.logFailure("GnssMeasurementsEvent", "方法不存在: ${e.message}")
 
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("GnssMeasurementsEvent", "未知错误", e)
         }
     }
@@ -277,7 +277,7 @@ class GnssHooks : HookEntry.HookHandler {
         } catch (e: NoSuchMethodError) {
             HookLogger.logFailure("GnssMeasurement", "方法不存在: ${e.message}")
 
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("GnssMeasurement", "未知错误", e)
         }
     }
@@ -309,7 +309,7 @@ class GnssHooks : HookEntry.HookHandler {
                 return XposedHelpers.callMethod(builder, "build") as GnssMeasurement
             } catch (e: ClassNotFoundException) {
                 HookLogger.logDebug(TAG, "GnssMeasurement.Builder 不存在，使用反射方式")
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookLogger.logDebug(TAG, "创建 GnssMeasurement.Builder 失败: ${e.message}")
             }
         }
@@ -419,7 +419,7 @@ class GnssHooks : HookEntry.HookHandler {
         } catch (e: NoSuchMethodError) {
             HookLogger.logFailure("GnssClock", "方法不存在: ${e.message}")
 
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("GnssClock", "未知错误", e)
         }
     }
@@ -458,7 +458,7 @@ class GnssHooks : HookEntry.HookHandler {
                         try {
                             val fakeMessage = createFakeGnssNavigationMessage()
                             callback.onGnssNavigationMessageReceived(fakeMessage)
-                        } catch (e: Exception) {
+                        } catch (e: Throwable) {
                             HookLogger.logFailure(TAG, "发送伪造导航消息失败", e)
                         }
                     }
@@ -468,7 +468,7 @@ class GnssHooks : HookEntry.HookHandler {
                     // Register periodic navigation message updates via TimingManager
                     val navKey = "navmsg_${callback.hashCode()}"
                     TimingManager.startNavigationMessageUpdates(navKey, 1000) {
-                        try { targetExecutor.execute { deliver() } } catch (e: Exception) {
+                        try { targetExecutor.execute { deliver() } } catch (e: Throwable) {
                             HookLogger.logDebug(TAG, "定时发送导航消息失败: ${e.message}")
                         }
                     }
@@ -493,7 +493,7 @@ class GnssHooks : HookEntry.HookHandler {
                 HookLogger.logFailure("unregisterGnssNavigationMessageCallback", "类不存在: ${e.message}")
             } catch (e: NoSuchMethodError) {
                 HookLogger.logFailure("unregisterGnssNavigationMessageCallback", "方法不存在: ${e.message}")
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookLogger.logFailure("unregisterGnssNavigationMessageCallback", "未知错误", e)
             }
 
@@ -509,7 +509,7 @@ class GnssHooks : HookEntry.HookHandler {
                 HookLogger.logSuccess("registerGnssNavigationMessageCallback(Callback, Handler)")
             } catch (e: NoSuchMethodError) {
                 HookLogger.logInfo(TAG, "registerGnssNavigationMessageCallback(Callback, Handler) 重载不存在")
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 HookLogger.logFailure("registerGnssNavigationMessageCallback(Callback, Handler)", "Hook 失败", e)
             }
 
@@ -526,7 +526,7 @@ class GnssHooks : HookEntry.HookHandler {
                     HookLogger.logSuccess("registerGnssNavigationMessageCallback(Executor, Callback)")
                 } catch (e: NoSuchMethodError) {
                     HookLogger.logInfo(TAG, "registerGnssNavigationMessageCallback(Executor, Callback) 重载不存在")
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     HookLogger.logFailure("registerGnssNavigationMessageCallback(Executor, Callback)", "Hook 失败", e)
                 }
             }
@@ -539,7 +539,7 @@ class GnssHooks : HookEntry.HookHandler {
         } catch (e: NoSuchMethodError) {
             HookLogger.logFailure("GnssNavigationMessage", "方法不存在: ${e.message}")
 
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookLogger.logFailure("GnssNavigationMessage", "未知错误", e)
         }
     }

@@ -93,10 +93,10 @@ class DataCollectionInterceptor : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.log("$TAG: 蓝牙信息 Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: 蓝牙信息 Hook 失败: ${e.message}")
         }
     }
@@ -159,10 +159,10 @@ class DataCollectionInterceptor : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.log("$TAG: ContentResolver Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: ContentResolver Hook 失败: ${e.message}")
         }
     }
@@ -202,7 +202,7 @@ class DataCollectionInterceptor : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             // Hook getAccountsByTypeAndFeatures
             // 返回 AccountManagerFuture，比较复杂，仅记录日志
@@ -219,10 +219,10 @@ class DataCollectionInterceptor : HookEntry.HookHandler {
                         }
                     }
                 )
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             HookUtils.log("$TAG: AccountManager Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: AccountManager Hook 失败: ${e.message}")
         }
     }

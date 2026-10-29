@@ -90,7 +90,7 @@ class EnvironmentHooks : HookEntry.HookHandler {
                     }
                 }
             )
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Runtime.exec Hook 失败: ${e.message}")
         }
     }
@@ -113,11 +113,11 @@ class EnvironmentHooks : HookEntry.HookHandler {
                                 field.set(param.thisObject, listOf("echo", "not found"))
                                 HookUtils.logDebug("$TAG: 阻止 ProcessBuilder 命令")
                             }
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
             )
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: ProcessBuilder Hook 失败: ${e.message}")
         }
     }
@@ -149,7 +149,7 @@ class EnvironmentHooks : HookEntry.HookHandler {
                     }
                 }
             )
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Class.forName Hook 失败: ${e.message}")
         }
     }
@@ -170,7 +170,7 @@ class EnvironmentHooks : HookEntry.HookHandler {
                     }
                 }
             )
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: StackTrace Hook 失败: ${e.message}")
         }
     }
@@ -182,18 +182,10 @@ class EnvironmentHooks : HookEntry.HookHandler {
         try {
             val systemClass = XposedHelpers.findClass("java.lang.System", lpparam.classLoader)
 
-            XposedHelpers.findAndHookMethod(
-                systemClass, "getProperty", String::class.java,
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        val key = param.args[0] as? String ?: return
-                        if (key.contains("xposed", true) || key.contains("lsposed", true)) {
-                            param.result = null
-                        }
-                    }
-                }
-            )
-        } catch (e: Exception) {
+            // 2026-10-29：不再 hook System.getProperty（与 EmulatorHooks 同一处 StackOverflow 根源）。
+            // Xposed/LSPosed 痕迹改由下面的 SystemProperties 与 DeepHiding 的 /proc 过滤覆盖。
+
+        } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: System.getProperty Hook 失败: ${e.message}")
         }
     }
@@ -220,7 +212,7 @@ class EnvironmentHooks : HookEntry.HookHandler {
                 }
             )
             HookUtils.log("$TAG: 开发者选项检测 Hook 完成")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             HookUtils.log("$TAG: 开发者选项检测 Hook 失败: ${e.message}")
         }
     }
