@@ -72,8 +72,18 @@ class FusedLocationHooks : HookEntry.HookHandler {
 
         HookUtils.log("$TAG: 开始注入 FusedLocation Hook")
 
-        hookGmsFusedLocation(lpparam)
-        hookSystemFusedLocation(lpparam)
+        // 2026-10-30 实测：findClassByNames 在类不存在时抛 ClassNotFoundError（Error），
+        // 原来没有兜底，一个分支炸掉就把整个 FusedLocationHooks 判成"加载失败"。
+        try {
+            hookGmsFusedLocation(lpparam)
+        } catch (e: Throwable) {
+            HookUtils.logDebug("$TAG: GMS 分支跳过(${e.javaClass.simpleName})")
+        }
+        try {
+            hookSystemFusedLocation(lpparam)
+        } catch (e: Throwable) {
+            HookUtils.logDebug("$TAG: 系统分支跳过(${e.javaClass.simpleName})")
+        }
 
         HookUtils.log("$TAG: FusedLocation Hook 注入完成")
     }

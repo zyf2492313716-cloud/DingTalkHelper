@@ -5,6 +5,7 @@ import android.os.Build
 import com.dingtalk.helper.xposed.HookEntry
 import com.dingtalk.helper.xposed.data.RandomizedDeviceId
 import com.dingtalk.helper.xposed.utils.Constants
+import com.dingtalk.helper.xposed.utils.DeviceProfileStore
 import com.dingtalk.helper.xposed.utils.HookUtils
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
@@ -265,7 +266,10 @@ class EmulatorHooks : HookEntry.HookHandler {
         private const val CPU_CORES = 8
         private const val MEMORY_SIZE = 12884901888L
 
-        private val SELECTED_DEVICE by lazy { DEVICE_PROFILES.random() }
+        // 2026-10-29：原来每次进程启动都 random()，导致设备身份不停漂移（详见 DeviceProfileStore）
+        private val SELECTED_DEVICE by lazy {
+            DEVICE_PROFILES[DeviceProfileStore.pick(DEVICE_PROFILES.size)]
+        }
         private val DEVICE_SEED by lazy {
             (SELECTED_DEVICE.model.hashCode().toLong() shl 32) or
                     (android.os.Build.SERIAL.hashCode().toLong() and 0xFFFFFFFFL)
@@ -323,6 +327,8 @@ class EmulatorHooks : HookEntry.HookHandler {
             "文件检测(/proc)" to ::hookFileDetection,
             "传感器" to ::hookSensorDetection,
             "电话栈" to ::hookTelephonyDetection,
+            "Android ID" to ::hookAndroidId,
+            "Os 接口地址" to ::hookOsInterfaces,
             "硬件指纹" to ::hookHardwareDetection,
             "Settings" to ::hookSettingsDetection,
             "Native 属性" to ::hookNativeProperties,
@@ -545,6 +551,156 @@ HookUtils.logDebug("$TAG: 模拟器检测方法已 Hook")
         } catch (e: Throwable) {
             HookUtils.log("$TAG: 模拟器检测 Hook 失败: ${e.message}")
         }
+    }
+
+    /**
+     * Hook Settings.Secure.getString(cr, "android_id")
+     *
+     * android_id 是最常被风控采集的稳定设备标识之一，原来完全没管：
+     * MuMu 上它是固定值，与随机出来的机型/IMEI 对不上，属于"一眼假"的破绽。
+     * 这里用与 IMEI 同一颗种子派生，保证同档位下自洽。
+     */
+    private fun hookAndroidId() {
+        val secureClass = try {
+            XposedHelpers.findClass("android.provider.Settings\$Secure", null)
+        } catch (_: Throwable) {
+            return
+        }
+        XposedHelpers.findAndHookMethod(
+            secureClass, "getString",
+            android.content.ContentResolver::class.java, String::class.java,
+            object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val key = param.args[1] as? String ?: return
+                    if (key != "android_id") return
+                    param.result = getRandomAndroidID()
+                }
+            }
+        )
+        HookUtils.logDebug("$TAG: Android ID Hook 完成")
+    }
+
+    /**
+     * Hook android.system.Os.getifaddrs() / getsockname()
+     *
+     * 2026-10-29 实测缺口：WifiInfo / NetworkInterface / LinkProperties / arp / route
+     * 都改完了，但 android.system.Os.getifaddrs() 仍返回内核真值 10.0.2.15 ——
+     * 同一个进程里两套答案互相矛盾，本身就是风控信号（全仓 grep Os/libcore 零命中）。
+     * 这里补 Java 可达的最后一层。
+     *
+     * 诚实边界：纯 native 代码（如 libsgmain 里直接调 libc getifaddrs/getsockname）
+     * 不经过 android.system.Os，要靠 NDK 内联 hook（bytehook/xhook）才能盖，本模块尚未引入。
+     *
+     * 全程反射：字段或构造签名不存在时静默跳过，不会因 ROM 差异让整段失败。
+     */
+    private fun hookOsInterfaces() {
+        val osClass = try {
+            XposedHelpers.findClass("android.system.Os", null)
+        } catch (_: Throwable) {
+            return
+        }
+        val fakeAddr = try {
+            java.net.InetAddress.getByName(Constants.FAKE_IP_HOST).address
+        } catch (_: Throwable) {
+            null
+        } ?: return
+
+        // 2026-10-30 实测：Android 12 的 android.system.Os **没有 getifaddrs()**
+        // （Frida 直接调用报 "not a function"；findAndHookMethod 也是空转）。
+        // 这里先判存在性，不存在就明确记一条，别再假装覆盖了。
+        val hasIfaddrs = try {
+            osClass.getDeclaredMethod("getifaddrs"); true
+        } catch (_: Throwable) {
+            false
+        }
+        val hasSockname = try {
+            osClass.getDeclaredMethod("getsockname", java.io.FileDescriptor::class.java); true
+        } catch (_: Throwable) {
+            false
+        }
+        if (!hasIfaddrs && !hasSockname) {
+            HookUtils.logDebug("$TAG: android.system.Os 无 getifaddrs/getsockname（本 ROM 实测），跳过；native 层需 NDK 内联 hook")
+            return
+        }
+
+        // getifaddrs() -> StructIfaddr[]
+        try {
+            XposedHelpers.findAndHookMethod(osClass, "getifaddrs",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        try {
+                            val arr = param.result ?: return
+                            val len = java.lang.reflect.Array.getLength(arr)
+                            val cls = arr.javaClass.componentType
+                            val ctor = cls.getDeclaredConstructor(
+                                String::class.java,
+                                Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
+                                ByteArray::class.java, ByteArray::class.java, ByteArray::class.java
+                            ).apply { isAccessible = true }
+                            var changed = 0
+                            for (i in 0 until len) {
+                                val item = java.lang.reflect.Array.get(arr, i) ?: continue
+                                val addr = try {
+                                    XposedHelpers.getObjectField(item, "ifa_addr") as? ByteArray
+                                } catch (_: Throwable) {
+                                    null
+                                }
+                                if (addr == null || addr.size != 4) continue
+                                // 只动模拟器 NAT 段（10.0.2.x），其它地址原样保留
+                                if (!(addr[0] == 10.toByte() && addr[1] == 0.toByte() && addr[2] == 2.toByte())) continue
+                                val name = try { XposedHelpers.getObjectField(item, "ifa_name") as? String } catch (_: Throwable) { null }
+                                val flags = try { XposedHelpers.getIntField(item, "ifa_flags") } catch (_: Throwable) { 0 }
+                                val index = try { XposedHelpers.getIntField(item, "ifa_index") } catch (_: Throwable) { 0 }
+                                val mask = try { XposedHelpers.getObjectField(item, "ifa_netmask") as? ByteArray } catch (_: Throwable) { null }
+                                val dst = try { XposedHelpers.getObjectField(item, "ifa_dstaddr") as? ByteArray } catch (_: Throwable) { null }
+                                try {
+                                    java.lang.reflect.Array.set(
+                                        arr, i,
+                                        ctor.newInstance(name ?: "wlan0", flags, index, fakeAddr, mask, dst)
+                                    )
+                                    changed++
+                                } catch (_: Throwable) {
+                                }
+                            }
+                            if (changed > 0) HookUtils.logDebug("$TAG: Os.getifaddrs 已替换 $changed 个地址")
+                        } catch (_: Throwable) {
+                        }
+                    }
+                })
+        } catch (_: Throwable) {
+        }
+
+        // getsockname(FileDescriptor) -> StructSockaddr（不同版本字段名不一，逐个试探）
+        try {
+            XposedHelpers.findAndHookMethod(osClass, "getsockname", java.io.FileDescriptor::class.java,
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val sa = param.result ?: return
+                        val host = Constants.FAKE_IP_HOST
+                        for (fieldName in arrayOf("sin_addr", "sin6_addr")) {
+                            try {
+                                val cur = XposedHelpers.getObjectField(sa, fieldName) as? String
+                                if (cur != null && cur.startsWith("10.0.2.")) {
+                                    XposedHelpers.setObjectField(sa, fieldName, host)
+                                    HookUtils.logDebug("$TAG: Os.getsockname 已替换 $fieldName")
+                                    break
+                                }
+                            } catch (_: Throwable) {
+                            }
+                        }
+                        // 有些版本地址藏在 byte[] 字段里
+                        try {
+                            val b = XposedHelpers.getObjectField(sa, "addr") as? ByteArray
+                            if (b != null && b.size == 4 && b[0] == 10.toByte()) {
+                                System.arraycopy(fakeAddr, 0, b, 0, 4)
+                            }
+                        } catch (_: Throwable) {
+                        }
+                    }
+                })
+        } catch (_: Throwable) {
+        }
+        HookUtils.logDebug("$TAG: android.system.Os 接口地址 Hook 完成")
     }
 
     private fun hookFileDetection() {

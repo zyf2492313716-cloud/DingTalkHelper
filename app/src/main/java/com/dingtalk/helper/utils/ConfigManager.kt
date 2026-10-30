@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.dingtalk.helper.xposed.data.GeoCorrelationManager
 import com.dingtalk.helper.xposed.utils.Constants
+import com.dingtalk.helper.xposed.utils.ExternalConfig
 import com.dingtalk.helper.xposed.utils.HookUtils
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -364,6 +365,14 @@ object ConfigManager {
     }
 
     private fun getCachedBoolean(key: String, defaultValue: Boolean): Boolean {
+        // 外部 JSON 优先（LSPatch 内嵌模式没有模块 UI，靠它下发坐标与开关）。
+        // 2026-10-29 实测教训：只在 !isInitialized 时才读它是不够的 ——
+        // 内嵌模式下 ConfigManager 用 App 自己的 context 能初始化成功，
+        // 于是开关走 prefs 默认 false，"虚拟定位未启用"直接跳过，坐标怎么配都不生效。
+        ExternalConfig.get(key)?.let { v ->
+            return v.equals("true", true) || v == "1"
+        }
+        if (!isInitialized) return defaultValue
         checkInit()
         return (cache[key] as? Boolean) ?: run {
             val value = prefs?.getBoolean(key, defaultValue) ?: defaultValue
@@ -373,6 +382,8 @@ object ConfigManager {
     }
 
     private fun getCachedString(key: String, defaultValue: String): String {
+        ExternalConfig.get(key)?.let { return it }
+        if (!isInitialized) return defaultValue
         checkInit()
         return (cache[key] as? String) ?: run {
             val value = prefs?.getString(key, defaultValue) ?: defaultValue
@@ -382,6 +393,8 @@ object ConfigManager {
     }
 
     private fun getCachedInt(key: String, defaultValue: Int): Int {
+        ExternalConfig.get(key)?.toIntOrNull()?.let { return it }
+        if (!isInitialized) return defaultValue
         checkInit()
         return (cache[key] as? Int) ?: run {
             val value = prefs?.getInt(key, defaultValue) ?: defaultValue
