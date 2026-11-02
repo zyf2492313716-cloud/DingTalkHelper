@@ -68,7 +68,12 @@ class DingTalkCompatHooks : HookEntry.HookHandler {
         hookProcMapsAccess(lpparam)
         hookStackTraceFilter(lpparam)
         hookClassForNameDetection(lpparam)
-        hookExitPrevention(lpparam)
+        // 2026-11-02 逐 handler 二分实测：单关 DingTalkCompatHooks 即 FATAL=0，
+        // 而它里面唯一会影响宿主生命周期的就是这组"防退出"钩子。
+        // 拦 System.exit/Runtime.exit 会让钉钉带着半初始化状态继续跑，
+        // 表现为 FATAL "please call Doraemon init method first"；
+        // 也解释了之前主线程卡在 DestroyJavaVM 的"僵尸进程"假象。
+        // hookExitPrevention(lpparam)
 
         HookUtils.log("$TAG: 版本适配 Hook 注入完成")
     }
