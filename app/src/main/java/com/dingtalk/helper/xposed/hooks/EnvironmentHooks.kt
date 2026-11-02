@@ -138,17 +138,10 @@ class EnvironmentHooks : HookEntry.HookHandler {
         try {
             val classClass = XposedHelpers.findClass("java.lang.Class", lpparam.classLoader)
 
-            XposedHelpers.findAndHookMethod(
-                classClass, "forName", String::class.java,
-                object : XC_MethodHook() {
-                    override fun beforeHookedMethod(param: MethodHookParam) {
-                        val className = param.args[0] as? String ?: return
-                        if (isXposedRelatedClass(className)) {
-                            param.throwable = ClassNotFoundException("Class not found: $className")
-                        }
-                    }
-                }
-            )
+            // 2026-11-02：Class.forName 钩子已删除。它按调用者类解析 ClassLoader，
+            // 被 hook 后 LSPatch 的 invokeOriginal 绕层会让 App 自身类查不到，
+            // 实测 FATAL: ClassNotFoundException: DDLaunchContext（Application 实例化失败）。
+
         } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Class.forName Hook 失败: ${e.message}")
         }

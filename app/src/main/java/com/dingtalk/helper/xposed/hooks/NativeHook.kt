@@ -231,20 +231,12 @@ class NativeHook : HookEntry.HookHandler {
      */
     private fun hookNativeLibraryLoadEvents(lpparam: XC_LoadPackage.LoadPackageParam) {
         try {
-            XposedHelpers.findAndHookMethod(
-                ClassLoader::class.java, "loadClass",
-                String::class.java, Boolean::class.javaPrimitiveType,
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        val className = param.args[0] as? String ?: return
-                        // 快速排除：类名不包含关键词则直接跳过
-                        if (!QUICK_FILTER_KEYWORDS.any { className.contains(it, ignoreCase = true) }) return
-                        if (isSecuritySdkClass(className)) {
-                            HookUtils.logDebug("$TAG: 检测到安全 SDK 类加载: $className")
-                        }
-                    }
-                }
-            )
+            // 2026-11-02 三方 A/B 定位：这个 ClassLoader.loadClass 钩子就是钉钉起不来的元凶。
+            // 它只在 afterHookedMethod 里打一条 debug 日志（零遮蔽价值），却架在所有类
+            // 解析的必经之路上；LSPatch 桥接回调自身也要加载类，makeApplication 期间重入
+            // 导致 FATAL ClassNotFoundException: DDLaunchContext。
+            // 原版 APK 与「LSPatch 不嵌模块」两种情况都正常，只有嵌我们模块才崩。
+
             HookUtils.logDebug("$TAG: ClassLoader.loadClass 监控已启动")
         } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: ClassLoader 监控失败: ${e.message}")
@@ -458,38 +450,20 @@ class NativeHook : HookEntry.HookHandler {
             // 由 DeepHidingHooks 和 AntiTraceHooks 的 BufferedReader Hook 覆盖
             // 这里增加补充检查：Hook System.loadLibrary 检测可疑加载
             val systemClass = XposedHelpers.findClass("java.lang.System", lpparam.classLoader)
-            XposedHelpers.findAndHookMethod(
-                systemClass, "loadLibrary", String::class.java,
-                object : XC_MethodHook() {
-                    override fun beforeHookedMethod(param: MethodHookParam) {
-                        val libName = param.args[0] as? String ?: return
-                        val lower = libName.lowercase()
-                        if (FRIDA_LIB_KEYWORDS.any { lower.contains(it) } ||
-                            HOOK_FRAMEWORK_LIB_KEYWORDS.any { lower.contains(it) }) {
-                            param.throwable = UnsatisfiedLinkError("No such library: $libName")
-                            HookUtils.logDebug("$TAG: 阻止可疑库加载: $libName")
-                        }
-                    }
-                }
-            )
+        // 2026-11-02：此处原本的 System.loadLibrary / Runtime.loadLibrary 钩子已删除。
+// 钩子会让 LSPatch 用反射 invokeOriginal 调原方法，破坏 loadLibrary 的"按调用者类
+// 解析库路径"语义，实测导致钉钉启动期 dlopen 失败（FATAL UnsatisfiedLinkError，
+// libframework-connectivity-jni.so not found）而进程自杀。拦 frida 库在 LSPatch
+// 路线下没有意义（不注入 frida），属于纯负收益。
 
             // Hook Runtime.loadLibrary
             try {
                 val runtimeClass = XposedHelpers.findClass("java.lang.Runtime", lpparam.classLoader)
-                XposedHelpers.findAndHookMethod(
-                    runtimeClass, "loadLibrary",
-                    String::class.java, ClassLoader::class.java,
-                    object : XC_MethodHook() {
-                        override fun beforeHookedMethod(param: MethodHookParam) {
-                            val libName = param.args[0] as? String ?: return
-                            val lower = libName.lowercase()
-                            if (FRIDA_LIB_KEYWORDS.any { lower.contains(it) } ||
-                                HOOK_FRAMEWORK_LIB_KEYWORDS.any { lower.contains(it) }) {
-                                param.throwable = UnsatisfiedLinkError("No such library: $libName")
-                            }
-                        }
-                    }
-                )
+        // 2026-11-02：此处原本的 System.loadLibrary / Runtime.loadLibrary 钩子已删除。
+// 钩子会让 LSPatch 用反射 invokeOriginal 调原方法，破坏 loadLibrary 的"按调用者类
+// 解析库路径"语义，实测导致钉钉启动期 dlopen 失败（FATAL UnsatisfiedLinkError，
+// libframework-connectivity-jni.so not found）而进程自杀。拦 frida 库在 LSPatch
+// 路线下没有意义（不注入 frida），属于纯负收益。
             } catch (_: Throwable) {}
 
             HookUtils.logDebug("$TAG: Frida 库检测完成")
@@ -570,15 +544,11 @@ class NativeHook : HookEntry.HookHandler {
             )
 
             // Hook System.loadLibrary(String)
-            XposedHelpers.findAndHookMethod(
-                systemClass, "loadLibrary", String::class.java,
-                object : XC_MethodHook() {
-                    override fun beforeHookedMethod(param: MethodHookParam) {
-                        val libName = param.args[0] as? String ?: return
-                        monitorLibraryLoad(libName)
-                    }
-                }
-            )
+        // 2026-11-02：此处原本的 System.loadLibrary / Runtime.loadLibrary 钩子已删除。
+// 钩子会让 LSPatch 用反射 invokeOriginal 调原方法，破坏 loadLibrary 的"按调用者类
+// 解析库路径"语义，实测导致钉钉启动期 dlopen 失败（FATAL UnsatisfiedLinkError，
+// libframework-connectivity-jni.so not found）而进程自杀。拦 frida 库在 LSPatch
+// 路线下没有意义（不注入 frida），属于纯负收益。
 
             // Hook Runtime.load
             try {
@@ -598,16 +568,11 @@ class NativeHook : HookEntry.HookHandler {
             // Hook Runtime.loadLibrary
             try {
                 val runtimeClass = XposedHelpers.findClass("java.lang.Runtime", lpparam.classLoader)
-                XposedHelpers.findAndHookMethod(
-                    runtimeClass, "loadLibrary",
-                    String::class.java, ClassLoader::class.java,
-                    object : XC_MethodHook() {
-                        override fun beforeHookedMethod(param: MethodHookParam) {
-                            val libName = param.args[0] as? String ?: return
-                            monitorLibraryLoad(libName)
-                        }
-                    }
-                )
+        // 2026-11-02：此处原本的 System.loadLibrary / Runtime.loadLibrary 钩子已删除。
+// 钩子会让 LSPatch 用反射 invokeOriginal 调原方法，破坏 loadLibrary 的"按调用者类
+// 解析库路径"语义，实测导致钉钉启动期 dlopen 失败（FATAL UnsatisfiedLinkError，
+// libframework-connectivity-jni.so not found）而进程自杀。拦 frida 库在 LSPatch
+// 路线下没有意义（不注入 frida），属于纯负收益。
             } catch (_: Throwable) {}
 
             HookUtils.logDebug("$TAG: dlopen 监控已启动")

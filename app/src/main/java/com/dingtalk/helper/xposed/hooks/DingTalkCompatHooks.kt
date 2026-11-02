@@ -254,26 +254,10 @@ class DingTalkCompatHooks : HookEntry.HookHandler {
                 }
             )
 
-            XposedHelpers.findAndHookMethod(
-                throwableClass, "fillInStackTrace",
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        try {
-                            val traceField = XposedHelpers.findField(
-                                param.thisObject.javaClass, "stackTrace"
-                            )
-                            val trace = traceField.get(param.thisObject) as? Array<StackTraceElement>
-                                ?: return
-                            val filtered = trace.filter { element ->
-                                !StackTraceFilter.isXposedRelated(element)
-                            }.toTypedArray()
-                            if (filtered.size != trace.size) {
-                                traceField.set(param.thisObject, filtered)
-                            }
-                        } catch (_: Throwable) {}
-                    }
-                }
-            )
+            // 2026-11-02：Throwable.fillInStackTrace 钩子已删除。
+            // 它在每一次异常构造的路径上，崩溃栈每条都出现 LSPHooker_.fillInStackTrace，
+            // 拖慢且参与递归。上面 getStackTrace 的过滤已经能达到同样隐藏效果。
+
 
             HookUtils.log("$TAG: StackTrace 过滤 Hook 完成 (策略=$strategy)")
         } catch (e: Throwable) {
@@ -287,60 +271,15 @@ class DingTalkCompatHooks : HookEntry.HookHandler {
         try {
             val classClass = XposedHelpers.findClass("java.lang.Class", lpparam.classLoader)
 
-            XposedHelpers.findAndHookMethod(
-                classClass, "forName", String::class.java,
-                object : XC_MethodHook() {
-                    override fun beforeHookedMethod(param: MethodHookParam) {
-                        val className = param.args[0] as? String ?: return
-                        if (isRiskControlClassProbe(className)) {
-                            HookUtils.logDebug(
-                                "$TAG: [Class.forName] 检测到风控类探测: $className"
-                            )
-                            when (currentStrategy) {
-                                CompatStrategy.LEGACY -> {
-                                    param.throwable = ClassNotFoundException(
-                                        "Class not found: $className"
-                                    )
-                                }
-                                CompatStrategy.STANDARD -> {
-                                    param.args[0] = "java.lang.Object"
-                                }
-                                CompatStrategy.MODERN -> {
-                                    param.throwable = ClassNotFoundException(
-                                        "Class not found: $className"
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            )
+            // 2026-11-02：Class.forName 钩子已删除。它按调用者类解析 ClassLoader，
+            // 被 hook 后 LSPatch 的 invokeOriginal 绕层会让 App 自身类查不到，
+            // 实测 FATAL: ClassNotFoundException: DDLaunchContext（Application 实例化失败）。
 
-            XposedHelpers.findAndHookMethod(
-                classClass, "forName",
-                String::class.java, Boolean::class.javaPrimitiveType, ClassLoader::class.java,
-                object : XC_MethodHook() {
-                    override fun beforeHookedMethod(param: MethodHookParam) {
-                        val className = param.args[0] as? String ?: return
-                        if (isRiskControlClassProbe(className)) {
-                            HookUtils.logDebug(
-                                "$TAG: [Class.forName] 检测到风控类探测(带ClassLoader): $className"
-                            )
-                            when (currentStrategy) {
-                                CompatStrategy.LEGACY,
-                                CompatStrategy.MODERN -> {
-                                    param.throwable = ClassNotFoundException(
-                                        "Class not found: $className"
-                                    )
-                                }
-                                CompatStrategy.STANDARD -> {
-                                    param.args[0] = "java.lang.Object"
-                                }
-                            }
-                        }
-                    }
-                }
-            )
+
+            // 2026-11-02：Class.forName 钩子已删除。它按调用者类解析 ClassLoader，
+            // 被 hook 后 LSPatch 的 invokeOriginal 绕层会让 App 自身类查不到，
+            // 实测 FATAL: ClassNotFoundException: DDLaunchContext（Application 实例化失败）。
+
 
             HookUtils.log("$TAG: Class.forName 风控类检测 Hook 完成")
         } catch (e: Throwable) {
@@ -349,6 +288,24 @@ class DingTalkCompatHooks : HookEntry.HookHandler {
     }
 
     private fun isRiskControlClassProbe(className: String): Boolean {
+        // 2026-11-02 A/B 实测：这个钩子原先会拦住框架实例化 Application 的
+        // Class.forName("com.alibaba.android.rimet.startup.DDLaunchContext")，
+        // 导致 FATAL、App 根本起不来（原版 APK 对比：FATAL=0、正常到隐私页）。
+        // App 自身类与 Java/Android 框架类必须无条件放行。
+        if (className.startsWith("com.alibaba.") ||
+            className.startsWith("android.") ||
+            className.startsWith("java.") ||
+            className.startsWith("javax.") ||
+            className.startsWith("kotlin.") ||
+            className.startsWith("dalvik.") ||
+            className.startsWith("libcore.") ||
+            className.startsWith("sun.") ||
+            className.startsWith("org.json.") ||
+            className.startsWith("org.apache.")
+        ) {
+            return false
+        }
+
         return RISK_CONTROL_CLASS_KEYWORDS.any { className.contains(it, ignoreCase = true) }
     }
 

@@ -75,6 +75,31 @@ class HookEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
         }
     }
 
+    /**
+     * 逐 handler 关闭开关（2026-11-02 加）。
+     *
+     * 配置里写 disable_handlers = "NativeHook,RiskControlHooks"（逗号分隔，类名不带包），
+     * 对应 handler 就完全不装钩子。用于二分定位"哪条钩子把 App 搞崩"：
+     * 改配置 + 重启只要 30 秒，重编+重打 372MB 补丁要 6 分钟。
+     */
+    private fun keepHandler(handler: Any): Boolean {
+        val name = handler.javaClass.simpleName
+        if (name in disabledHandlers) {
+            HookUtils.log("$TAG: 按配置跳过 handler[$name]")
+            return false
+        }
+        return true
+    }
+
+    private val disabledHandlers: Set<String> by lazy {
+        try {
+            (com.dingtalk.helper.xposed.utils.ExternalConfig.get("disable_handlers") ?: "")
+                .split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        } catch (_: Throwable) {
+            emptySet()
+        }
+    }
+
     private fun executeHooksOptimized(lpparam: XC_LoadPackage.LoadPackageParam) {
         val startTime = System.currentTimeMillis()
 
@@ -85,7 +110,7 @@ class HookEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
             EmulatorHooks(),
             AppHidingHooks(),
             AdvancedAntiDetectionHooks()
-        )
+        ).filter { keepHandler(it) }
 
         for (handler in syncHandlers) {
             val name = handler.javaClass.simpleName
@@ -117,21 +142,21 @@ class HookEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
             CellHooks(),
             SensorHooks(),
             GnssHooks()
-        )
+        ).filter { keepHandler(it) }
 
         val batch2 = listOf(
             NmeaHooks(),
             FusedLocationHooks(),
             DingTalkCompatHooks(),
             SafeguardHooks()
-        )
+        ).filter { keepHandler(it) }
 
         val batch3 = listOf(
             DataCollectionInterceptor(),
             NativeHook(),
             RiskControlHooks(),
             RomCompatibilityHooks()
-        )
+        ).filter { keepHandler(it) }
 
         val latch = CountDownLatch(3)
 

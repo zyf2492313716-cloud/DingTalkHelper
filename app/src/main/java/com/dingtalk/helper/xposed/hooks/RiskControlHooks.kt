@@ -116,19 +116,11 @@ class RiskControlHooks : HookEntry.HookHandler {
 
     private fun hookNativeLibLoading(lpparam: XC_LoadPackage.LoadPackageParam) {
         try {
-            XposedHelpers.findAndHookMethod(
-                System::class.java, "loadLibrary",
-                String::class.java,
-                object : XC_MethodHook() {
-                    override fun beforeHookedMethod(param: MethodHookParam) {
-                        val libName = (param.args[0] as? String)?.lowercase() ?: return
-                        if (BLOCKED_NATIVE_LIBS.any { libName.contains(it) }) {
-                            HookUtils.log("$TAG: 阻止加载风控 native 库: ${param.args[0]}")
-                            param.args[0] = "nonexistent_blocked_lib_${System.currentTimeMillis()}"
-                        }
-                    }
-                }
-            )
+        // 2026-11-02：此处原本的 System.loadLibrary / Runtime.loadLibrary 钩子已删除。
+// 钩子会让 LSPatch 用反射 invokeOriginal 调原方法，破坏 loadLibrary 的"按调用者类
+// 解析库路径"语义，实测导致钉钉启动期 dlopen 失败（FATAL UnsatisfiedLinkError，
+// libframework-connectivity-jni.so not found）而进程自杀。拦 frida 库在 LSPatch
+// 路线下没有意义（不注入 frida），属于纯负收益。
             HookUtils.logDebug("$TAG: System.loadLibrary Hook 完成")
         } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: System.loadLibrary Hook 失败: ${e.message}")
@@ -155,19 +147,11 @@ class RiskControlHooks : HookEntry.HookHandler {
 
         try {
             val runtimeClass = Runtime::class.java
-            XposedHelpers.findAndHookMethod(
-                runtimeClass, "loadLibrary",
-                String::class.java, ClassLoader::class.java,
-                object : XC_MethodHook() {
-                    override fun beforeHookedMethod(param: MethodHookParam) {
-                        val libName = (param.args[0] as? String)?.lowercase() ?: return
-                        if (BLOCKED_NATIVE_LIBS.any { libName.contains(it) }) {
-                            HookUtils.log("$TAG: 阻止 Runtime.loadLibrary 加载风控库: ${param.args[0]}")
-                            param.args[0] = "nonexistent_blocked_lib_${System.currentTimeMillis()}"
-                        }
-                    }
-                }
-            )
+        // 2026-11-02：此处原本的 System.loadLibrary / Runtime.loadLibrary 钩子已删除。
+// 钩子会让 LSPatch 用反射 invokeOriginal 调原方法，破坏 loadLibrary 的"按调用者类
+// 解析库路径"语义，实测导致钉钉启动期 dlopen 失败（FATAL UnsatisfiedLinkError，
+// libframework-connectivity-jni.so not found）而进程自杀。拦 frida 库在 LSPatch
+// 路线下没有意义（不注入 frida），属于纯负收益。
         } catch (e: Throwable) {
             HookUtils.logDebug("$TAG: Runtime.loadLibrary Hook 失败: ${e.message}")
         }
