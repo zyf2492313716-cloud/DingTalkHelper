@@ -22,10 +22,13 @@
 - 支持 GSM/LTE 基站
 
 ### 4. 风控数据拦截
-- 拦截 lbswua 数据上报
-- 拦截 ddsec 数据上报
-- 篡改风控检测结果
-- 绕过签名验证
+- 拦截安全 SDK 组件（`SecurityGuardManager` 代理层，5 个组件 getter）
+- 篡改风控上报数据（`getSecurityBodyDataEx` / `enterRiskScene`）
+- 拦截模拟器检测（`ISimulatorDetectComponent.isSimulator()` 返回 false）
+
+> **实测边界（钉钉 9.0.1.3）**：原写的"拦截 lbswua / ddsec 数据上报"在 9.0.1.3 上**已失效**——
+> 这两个包在 dex 里 0 次命中，实现类不存在。现在走 `com.alibaba.wireless.security.open.*`
+> 组件接口 + `SecurityGuardManager` getter 代理。详见 [TESTING.md](TESTING.md) 第五节。
 
 ### 5. 环境隐藏
 - 隐藏 ROOT 环境 (su 文件、Magisk)
@@ -36,58 +39,89 @@
 ## 环境要求
 
 - Android 9.0+ (API 28+)
-- 已 ROOT 的设备
-- Magisk 24.0+
-- LSPosed (Zygisk 版本)
+- 二选一：
+  - **A. 真机 / 云手机**：Magisk 24.0+ 已 ROOT + LSPosed (Zygisk 版) —— 功能最完整，可管理作用域
+  - **B. 模拟器（如 MuMu 12）**：**装不了 LSPosed**，改用 LSPatch 便携模式（见下）
+
+> **为什么模拟器装不了 LSPosed**：MuMu 用 houdini 做 ARM 翻译，占用了
+> `ro.dalvik.vm.native.bridge`（值为 `libnb.so`）。Riru/Zygisk 唯一的工作机制就是占同一个属性，
+> 两者互斥；而钉钉只带 `lib/armeabi` 库，关掉翻译层钉钉直接起不来。
+> 另外 MuMu 没有可 patch 的 boot/ramdisk，Magisk 常规路线也不成立。
+> 这是硬冲突，不是配置问题。
 
 ## 安装步骤
 
-### 1. 安装 Magisk
+### 路线 A：真机 / 云手机（Magisk + LSPosed）
+
+1. **装 Magisk**：用 Magisk App 修补本机 boot.img，`fastboot flash boot` 刷入
+2. **装 LSPosed**：Magisk → 模块 → 从本地安装 `LSPosed-zygisk.zip` → 重启
+3. **构建模块**
+
+   ```bash
+   ./gradlew assembleRelease
+   adb install app/build/outputs/apk/release/app-release.apk
+   ```
+
+4. **启用**：打开 LSPosed 管理器 → 模块 → 勾选「钉钉助手」→ 作用域选「钉钉」→ 重启钉钉
+
+### 路线 B：模拟器（LSPatch 便携模式）
+
+LSPatch 把 LSPosed 的 LSPLoader/lsplant **直接打进目标 APK**，在应用自己进程内完成 hook，
+不注入 zygote、不碰 native bridge，所以 houdini 那个冲突它完全绕开。
 
 ```bash
-# 下载 Magisk
-# https://github.com/topjohnwu/Magisk/releases
+# 1) 编译模块
+./gradlew assembleDebug
 
-# 安装 Magisk
-# 1. 解压 boot.img
-# 2. 使用 Magisk 修补
-# 3. 刷入修补后的 boot.img
+# 2) 打补丁（-l 1 = pm 级签名绕过，必须开；否则钉钉校验签名失败起不来）
+java -Xmx3g -Djava.io.tmpdir=<可写临时目录> \
+     -jar jar-v0.6-398-release.jar \
+     -m app-debug.apk -l 1 -o out 原版钉钉.apk
+
+# 3) 卸载原钉钉（签名变了，不能覆盖装）
+adb uninstall com.alibaba.android.rimet
+adb install out/rimet-lspatched.apk
+
+# 4) 下发配置（内嵌模式没有模块 UI，配置走文件）
+#    配置写到 /data/data/com.alibaba.android.rimet/files/DTH.json
+#    注意每次重装 uid 会变，chown 要用新的
 ```
 
-### 2. 安装 LSPosed
+三个必须注意的细节：
+
+- **`-Djava.io.tmpdir` 必须指到可写目录**：apkzlib 建临时目录，默认 `%TEMP%` 在受限环境下会
+  `AccessDeniedException` 直接崩
+- **`-l 1` 必须开**：钉钉自己校验签名，重签后不绕过会死在启动
+- **`pm install` 后进程不一定换新**：要么 `am force-stop` 重启再验，要么先比对
+  `dumpsys package … lastUpdateTime`
+
+一条命令做完（装机 + 授权 + 下发配置 + 10 项断言）：
 
 ```bash
-# 下载 LSPosed (Zygisk 版本)
-# https://github.com/LSPosed/LSPosed/releases
-
-# 在 Magisk 中安装模块
-# 1. 打开 Magisk
-# 2. 模块 -> 从本地安装
-# 3. 选择 LSPosed zip 文件
-# 4. 重启设备
+python scripts/dth_deploy.py
 ```
 
-### 3. 构建并安装模块
+### 构建 release 包（需要自己的签名）
+
+`app/build.gradle.kts` 从环境变量读签名配置；不设就走 debug 证书（能装但不适合分发）。
 
 ```bash
-# 克隆项目
-git clone <repository-url>
-cd DingTalkHelper
+# 1) 生成 keystore（只做一次，务必自己保管好，丢了就无法覆盖升级）
+keytool -genkeypair -v -keystore my-release.jks -alias dingtalkhelper \
+        -keyalg RSA -keysize 2048 -validity 10000
 
-# 构建 APK
+# 2) 设环境变量后构建
+export KEYSTORE_FILE=/abs/path/my-release.jks
+export KEYSTORE_PASSWORD=***
+export KEY_ALIAS=dingtalkhelper
+export KEY_PASSWORD=***
 ./gradlew assembleRelease
-
-# 安装 APK
-adb install app/build/outputs/apk/release/app-release.apk
 ```
 
-### 4. 启用模块
+产物在 `app/build/outputs/apk/release/app-release.apk`，可用
+`apksigner verify --print-certs` 确认签名者 DN 不是 `CN=Android Debug`。
 
-1. 打开 LSPosed 管理器
-2. 模块 -> 找到"钉钉助手"
-3. 勾选启用
-4. 作用域选择"钉钉"
-5. 重启钉钉
+> `*.jks` / `*.keystore` 已在 `.gitignore` 里，别把密钥提交进仓库。
 
 ## 使用说明
 
@@ -212,9 +246,9 @@ DingTalkHelper/
    - 隐藏模拟位置标记
 
 3. **RiskControlHooks.kt**
-   - 拦截 lbswua/ddsec 数据
-   - 篡改风控检测结果
-   - 绕过签名验证
+   - 经 SecurityGuardManager getter 代理拦截安全 SDK 组件
+   - 篡改风控上报数据
+   - 拦截模拟器检测
 
 4. **EnvironmentHooks.kt**
    - 隐藏 ROOT 环境
