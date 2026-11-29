@@ -347,6 +347,62 @@ class EmulatorHooks : HookEntry.HookHandler {
             }
         }
         HookUtils.log("$TAG: 模拟器特征隐藏完成（分段成功 $ok / 失败 $bad）")
+
+        // 2026-11-29：Build 可能在 steps 执行期间被 App 首次初始化，把字段覆盖回真值。
+        // 全部步骤跑完后再写一次 ABI 字段，保证最终状态是假值。
+        try { reapplyAbiFields() } catch (_: Throwable) {}
+
+        // 再挂两个延迟重写：Build/ART 的初始化可能晚于 handleLoadPackage，
+        // 等 App 真正跑起来后再写一遍（实测只写一次会被覆盖回去）。
+        try {
+            val handlerClass = XposedHelpers.findClass("android.os.Handler", null)
+            val looperClass = XposedHelpers.findClass("android.os.Looper", null)
+            val mainLooper = XposedHelpers.callStaticMethod(looperClass, "getMainLooper")
+            val handler = XposedHelpers.newInstance(handlerClass, mainLooper)
+            val task = object : Runnable {
+                override fun run() {
+                    try { reapplyAbiFields() } catch (_: Throwable) {}
+                }
+            }
+            XposedHelpers.callMethod(handler, "postDelayed", task, 3000L)
+            XposedHelpers.callMethod(handler, "postDelayed", task, 10000L)
+        } catch (_: Throwable) {}
+    }
+
+    /** 再写一次 ABI 相关静态字段（幂等）。 */
+    private fun reapplyAbiFields() {
+        val abis = arrayOf("arm64-v8a", "armeabi-v7a", "armeabi")
+        val targets = listOf(
+            "SUPPORTED_ABIS" to abis,
+            "SUPPORTED_32_BIT_ABIS" to arrayOf("armeabi-v7a", "armeabi"),
+            "SUPPORTED_64_BIT_ABIS" to arrayOf("arm64-v8a")
+        )
+        for ((field, value) in targets) {
+            try {
+                val f = Build::class.java.getDeclaredField(field)
+                f.isAccessible = true
+                f.set(null, value)
+            } catch (_: Throwable) {
+                try {
+                    XposedHelpers.setStaticObjectField(Build::class.java, field, value)
+                } catch (_: Throwable) {}
+            }
+            // 2026-11-29 实测：LSPatch 下 SUPPORTED_ABIS 的**引用**换不掉（同修饰符的
+            // 32/64 字段却能换），但数组内容可以就地改。这里把残留的 x86 元素覆盖掉。
+            // 注意：必须用反射 get 取值，XposedHelpers.getStaticObjectField 对 final 字段会抛。
+            try {
+                val f2 = Build::class.java.getDeclaredField(field)
+                f2.isAccessible = true
+                val cur = f2.get(null)
+                if (cur is Array<*>) {
+                    for (i in cur.indices) {
+                        try {
+                            java.lang.reflect.Array.set(cur, i, value[i % value.size])
+                        } catch (_: Throwable) {}
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
     }
 
     private fun hookBuildProperties() {
@@ -407,6 +463,30 @@ class EmulatorHooks : HookEntry.HookHandler {
                 )
             } catch (_: Throwable) {}
 
+            // ===== 2026-11-29 补齐：ABI 数组 =====
+            // MuMu 真值是 [arm64-v8a, armeabi-v7a, armeabi, x86_x64, x86]，
+            // x86 系条目是硬破绽；与 ro.product.cpu.abi 一起换成纯 ARM 列表。
+            // 注意：XposedHelpers.setStaticObjectField 对 SUPPORTED_ABIS 实测不生效
+            //（32/64 两个同修饰符字段能写进去，唯独这个不行），改用反射直接写。
+            try {
+                val abis = arrayOf("arm64-v8a", "armeabi-v7a", "armeabi")
+                for ((field, value) in listOf(
+                    "SUPPORTED_ABIS" to abis,
+                    "SUPPORTED_32_BIT_ABIS" to arrayOf("armeabi-v7a", "armeabi"),
+                    "SUPPORTED_64_BIT_ABIS" to arrayOf("arm64-v8a")
+                )) {
+                    try {
+                        val f = Build::class.java.getDeclaredField(field)
+                        f.isAccessible = true
+                        f.set(null, value)
+                    } catch (_: Throwable) {
+                        XposedHelpers.setStaticObjectField(Build::class.java, field, value)
+                    }
+                }
+            } catch (e: Throwable) {
+                HookUtils.logDebug("$TAG: SUPPORTED_ABIS 伪装失败: ${e.message}")
+            }
+
             HookUtils.logDebug("$TAG: Build 属性已伪装")
         } catch (e: Throwable) {
             HookUtils.log("$TAG: Build 属性伪装失败: ${e.message}")
@@ -445,7 +525,37 @@ class EmulatorHooks : HookEntry.HookHandler {
                 "ro.setupwizard.mode" to "OPTIONAL",
                 "qemu.sf.fake_camera" to "",
                 "qemu.hw.mainkeys" to "",
-                "init.svc.qemu-props" to ""
+                "init.svc.qemu-props" to "",
+
+                // ===== 2026-11-29 补齐：模拟器指纹收口 =====
+                // 虚拟化平台：真机该属性为空；MuMu 上是 "vbox"
+                "ro.build.hv.platform" to "",
+                // ARM 翻译层：只有模拟器才挂 native bridge
+                "ro.dalvik.vm.native.bridge" to "",
+                "ro.enable.native.bridge.exec" to "0",
+                "ro.enable.native.bridge.exec64" to "0",
+                // ABI：与 /proc/cpuinfo 的 ARMv8 对齐（MuMu 真值是 x86_64）
+                "ro.product.cpu.abi" to "arm64-v8a",
+                "ro.product.cpu.abilist" to "arm64-v8a,armeabi-v7a,armeabi",
+                "ro.product.cpu.abilist32" to "armeabi-v7a,armeabi",
+                "ro.product.cpu.abilist64" to "arm64-v8a",
+                "ro.system.product.cpu.abilist" to "arm64-v8a,armeabi-v7a,armeabi",
+                "ro.system.product.cpu.abilist32" to "armeabi-v7a,armeabi",
+                "ro.system.product.cpu.abilist64" to "arm64-v8a",
+                "ro.odm.product.cpu.abilist" to "arm64-v8a,armeabi-v7a,armeabi",
+                "ro.odm.product.cpu.abilist32" to "armeabi-v7a,armeabi",
+                "ro.odm.product.cpu.abilist64" to "arm64-v8a",
+                "ro.vendor.product.cpu.abilist" to "arm64-v8a,armeabi-v7a,armeabi",
+                "ro.vendor.product.cpu.abilist32" to "armeabi-v7a,armeabi",
+                "ro.vendor.product.cpu.abilist64" to "arm64-v8a",
+                // 版本/平台自洽：与 Build.* 的假值对齐，消除互相打架
+                "ro.board.platform" to getDeviceBoard(),
+                "ro.build.flavor" to "${getDeviceDevice()}-user",
+                "ro.build.host" to "SRPXG000000",
+                "ro.build.version.sdk" to getDeviceSdkInt().toString(),
+                "ro.build.version.release" to getDeviceRelease(),
+                "ro.build.version.security_patch" to getDeviceSecurityPatch(),
+                "ro.build.version.incremental" to getDeviceIncremental()
             )
 
             XposedHelpers.findAndHookMethod(
@@ -720,6 +830,71 @@ HookUtils.logDebug("$TAG: 模拟器检测方法已 Hook")
                     }
                 }
             )
+
+            // 2026-11-29：exists() 之外再堵一层 —— 有检测直接 new FileInputStream(path)，
+            // 不看 exists()。真机上这些路径会抛 FileNotFoundException，这里保持同样行为。
+            try {
+                XposedHelpers.findAndHookConstructor(
+                    java.io.FileInputStream::class.java, String::class.java,
+                    object : XC_MethodHook() {
+                        override fun beforeHookedMethod(param: MethodHookParam) {
+                            val p = param.args[0] as? String ?: return
+                            if (p.startsWith("/sys/devices/virtual/dmi")) {
+                                param.throwable = java.io.FileNotFoundException(p)
+                            }
+                        }
+                    }
+                )
+            } catch (_: Throwable) {}
+            try {
+                XposedHelpers.findAndHookConstructor(
+                    java.io.FileInputStream::class.java, File::class.java,
+                    object : XC_MethodHook() {
+                        override fun beforeHookedMethod(param: MethodHookParam) {
+                            val f = param.args[0] as? File ?: return
+                            if (f.absolutePath.startsWith("/sys/devices/virtual/dmi")) {
+                                param.throwable = java.io.FileNotFoundException(f.absolutePath)
+                            }
+                        }
+                    }
+                )
+            } catch (_: Throwable) {}
+
+            // 2026-11-29：File.exists 在 LSPatch 下实测拦不住（可能是 boot 镜像内联），
+            // 往下压一层到 android.system.Os.access —— File.exists() 最终就调它。
+            try {
+                val osClass = XposedHelpers.findClass("android.system.Os", null)
+                XposedHelpers.findAndHookMethod(
+                    osClass, "access", String::class.java, Int::class.javaPrimitiveType,
+                    object : XC_MethodHook() {
+                        override fun beforeHookedMethod(param: MethodHookParam) {
+                            val p = param.args[0] as? String ?: return
+                            if (p.startsWith("/sys/devices/virtual/dmi")) {
+                                param.result = -1
+                            }
+                        }
+                    }
+                )
+            } catch (_: Throwable) {}
+
+            // 2026-11-29：只拦 exists() 不够 —— 枚举父目录时 "dmi" 仍会出现在列表里。
+            // 真机 /sys/devices/virtual 下没有 dmi，这里同步摘掉。
+            try {
+                XposedHelpers.findAndHookMethod(
+                    File::class.java, "list",
+                    object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            val names = param.result as? Array<*> ?: return
+                            val file = param.thisObject as File
+                            if (file.absolutePath == "/sys/devices/virtual") {
+                                param.result = names.filterNotNull()
+                                    .filter { it.toString() != "dmi" }
+                                    .toTypedArray()
+                            }
+                        }
+                    }
+                )
+            } catch (_: Throwable) {}
 
             val fisClass = java.io.FileInputStream::class.java
             // 两个重载都要挂：Scanner/StreamDecoder 走的是 read(byte[],int,int)，

@@ -337,7 +337,27 @@ object Constants {
         "/sys/qemu_trace", "/system/bin/qemu-props", "/dev/avf_guest",
         "/system/etc/init.goldfish.rc",
         "/system/lib/libc_malloc_debug_qemu.so",
-        "/system/lib64/libc_malloc_debug_qemu.so"
+        "/system/lib64/libc_malloc_debug_qemu.so",
+        // ===== 2026-11-29 补齐：x86 虚拟机专有的 DMI 目录 =====
+        // 真 ARM 手机没有 /sys/devices/virtual/dmi，MuMu 上会读出
+        // sys_vendor=innotek GmbH / product_name=NiohBox 等 VirtualBox 标识。
+        "/sys/devices/virtual/dmi",
+        "/sys/devices/virtual/dmi/id",
+        "/sys/devices/virtual/dmi/id/product_name",
+        "/sys/devices/virtual/dmi/id/sys_vendor",
+        "/sys/devices/virtual/dmi/id/board_name",
+        "/sys/devices/virtual/dmi/id/board_vendor",
+        "/sys/devices/virtual/dmi/id/bios_vendor",
+        "/sys/devices/virtual/dmi/id/bios_version",
+        "/sys/devices/virtual/dmi/id/chassis_vendor",
+        "/sys/devices/virtual/dmi/id/product_uuid",
+        "/sys/devices/virtual/dmi/id/product_serial",
+        "/sys/devices/virtual/dmi/id/board_serial",
+        "/sys/devices/virtual/dmi/id/board_version",
+        "/sys/devices/virtual/dmi/id/bios_date",
+        "/sys/devices/virtual/dmi/id/product_family",
+        "/sys/devices/virtual/dmi/id/product_version",
+        "/sys/devices/virtual/dmi/id/product_sku"
     )
 
     val EMULATOR_HARDWARE_VALUES = listOf("goldfish", "ranchu", "vbox86")

@@ -25,7 +25,18 @@ MODULE_APK = os.path.join(BUILD_DIR, r"app\build\outputs\apk\debug\app-debug.apk
 ORIG_APK = r"C:\Program Files\Netease\MuMu Player 12\vms\MuMuPlayer-12.0-0\private_shared\rimet.apk"
 OUT_DIR = r"G:\dtlink\lspatch\out"
 CLONE_SHARED = r"C:\Program Files\Netease\MuMu Player 12\vms\MuMuPlayer-12.0-1\private_shared"
-CLONE_ADB_PORT = "16416"
+CLONE_CFG = r"C:\Program Files\Netease\MuMu Player 12\vms\MuMuPlayer-12.0-1\configs\vm_config.json"
+
+
+def _clone_adb_port() -> str:
+    """MuMu 的 adb 端口每次启动都会变（16384/16385/16416/16417…），必须现读，不能写死。"""
+    import json as _json
+    with open(CLONE_CFG, encoding="utf-8") as f:
+        d = _json.load(f)
+    return str(d["vm"]["nat"]["port_forward"]["adb"]["host_port"])
+
+
+CLONE_ADB_PORT = _clone_adb_port()
 FRIDA_PORT = "16501"
 PKG = "com.alibaba.android.rimet"
 
@@ -105,6 +116,34 @@ Java.performNow(function () {
       out.operator = String(tm.getNetworkOperator());
       out.operator_name = String(tm.getNetworkOperatorName());
     } catch (e) { out.tel_err = e.message; }
+
+    // ===== 2026-11-29 新增：环境指纹（模拟器特征收口验收用） =====
+    try {
+      var SP = Java.use('android.os.SystemProperties');
+      out.hv_platform = String(SP.get('ro.build.hv.platform'));
+      out.native_bridge = String(SP.get('ro.dalvik.vm.native.bridge'));
+      out.exec_flag = String(SP.get('ro.enable.native.bridge.exec'));
+      out.cpu_abi = String(SP.get('ro.product.cpu.abi'));
+      out.abilist = String(SP.get('ro.product.cpu.abilist'));
+      out.board_platform = String(SP.get('ro.board.platform'));
+      out.build_host = String(SP.get('ro.build.host'));
+      out.build_flavor = String(SP.get('ro.build.flavor'));
+      out.sdk_prop = String(SP.get('ro.build.version.sdk'));
+      out.sec_patch = String(SP.get('ro.build.version.security_patch'));
+    } catch (e) { out.sp_err = e.message; }
+    try {
+      var B0 = Java.use('android.os.Build');
+      var V0 = Java.use('android.os.Build$VERSION');
+      out.board = String(B0.BOARD.value);
+      out.abis = String(B0.SUPPORTED_ABIS.value);
+      out.sdk_build = String(V0.SDK_INT.value);
+      out.build_sec_patch = String(V0.SECURITY_PATCH.value);
+    } catch (e) { out.build_err = e.message; }
+    try {
+      var F0 = Java.use('java.io.File');
+      out.dmi_exists = F0.$new('/sys/devices/virtual/dmi/id/sys_vendor').exists();
+      out.dmi_dir_exists = F0.$new('/sys/devices/virtual/dmi').exists();
+    } catch (e) { out.dmi_err = e.message; }
   }
 
   try {
@@ -181,6 +220,27 @@ Java.performNow(function () {
 def sh(cmd, timeout=900):
     from adb_shell import shell
     return shell(cmd, timeout=timeout).strip()
+
+
+def main_pid():
+    """取钉钉主进程。
+
+    坑：LSPatch 重打包后主进程名是 `com.alibaba.android.rimet:preload`，不是包名本身，
+    用 `pidof com.alibaba.android.rimet` 永远取不到（实测 2026-11-29）。
+    这里按进程名前缀匹配，排除 channel / gpu / render / push / service 这些子进程。
+    """
+    out = sh('ps -A -o PID,NAME 2>/dev/null | grep "com.alibaba.android.rimet"', 30)
+    skip = (":channel", ":gpu", "render", ":push", ":service", ":sandbox")
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) < 2 or not parts[0].isdigit():
+            continue
+        name = parts[1]
+        if any(s in name for s in skip):
+            continue
+        if name.startswith("com.alibaba.android.rimet"):
+            return int(parts[0])
+    return None
 
 
 def main():
@@ -278,13 +338,14 @@ def main():
     sh("logcat -c", 20)
     sh("am start -n %s/.biz.LaunchHomeActivity" % PKG, 60)
     time.sleep(40)
-    pid = sh("pidof " + PKG, 20).split()
+    pid = main_pid()
     if not pid:
-        print("   钉钉没起来")
+        print("   钉钉没起来（找不到主进程）")
         return 5
+    print("   主进程 pid =", pid)
     import frida
     dev = frida.get_device_manager().add_remote_device("127.0.0.1:" + FRIDA_PORT)
-    sess = dev.attach(int(pid[0]))
+    sess = dev.attach(pid)
     got = {}
     sc = sess.create_script(PROBE)
     sc.on("message", lambda m, d: got.update(m["payload"]["data"])
@@ -312,6 +373,25 @@ def main():
     chk("cpuinfo可读", got.get("cpuinfo_ok") is True, got.get("cpuinfo_ok"))
     loc = str(got.get("loc_gps", "")) + str(got.get("loc_network", ""))
     chk("location", all(x in loc for x in EXPECT["loc"]) and "mock=false" in loc, loc[:70])
+
+    # ===== 2026-11-29 新增：环境指纹断言（13 项收口） =====
+    chk("hv_platform", got.get("hv_platform") == "", got.get("hv_platform"))
+    chk("native_bridge", got.get("native_bridge") == "", got.get("native_bridge"))
+    chk("bridge_exec", got.get("exec_flag") == "0", got.get("exec_flag"))
+    chk("cpu_abi", got.get("cpu_abi") == "arm64-v8a", got.get("cpu_abi"))
+    chk("abilist", "x86" not in str(got.get("abilist")), got.get("abilist"))
+    chk("supported_abis", "x86" not in str(got.get("abis")), got.get("abis"))
+    chk("board_platform", str(got.get("board_platform")) == str(got.get("board")),
+        "%s vs BOARD=%s" % (got.get("board_platform"), got.get("board")))
+    chk("sdk一致", str(got.get("sdk_prop")) == str(got.get("sdk_build")),
+        "prop=%s vs Build=%s" % (got.get("sdk_prop"), got.get("sdk_build")))
+    chk("sec_patch一致", str(got.get("sec_patch")) == str(got.get("build_sec_patch")),
+        "prop=%s vs Build=%s" % (got.get("sec_patch"), got.get("build_sec_patch")))
+    chk("build_host", got.get("build_host") == "SRPXG000000", got.get("build_host"))
+    # DMI 目录本身是 tmpfs 挂载点（真实存在），但里面的文件必须不存在
+    chk("dmi隐藏", got.get("dmi_exists") is False,
+        "sys_vendor=%s (dir=%s)" % (got.get("dmi_exists"), got.get("dmi_dir_exists")))
+
     logs = sh('logcat -d 2>/dev/null | grep -cE "StackOverflowError|加载失败"', 40)
     chk("注入无失败", logs in ("0", "") or int(logs or 0) == 0, "计数=" + logs)
 
