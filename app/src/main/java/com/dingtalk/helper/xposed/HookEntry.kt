@@ -155,7 +155,10 @@ class HookEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
             DataCollectionInterceptor(),
             NativeHook(),
             RiskControlHooks(),
-            RomCompatibilityHooks()
+            RomCompatibilityHooks(),
+            // 2026-11-29：一致性自检。只读、延迟 12 秒执行，
+            // 放在最后一批保证它看到的是所有 handler 改完之后的最终状态。
+            SelfCheckHooks()
         ).filter { keepHandler(it) }
 
         val latch = CountDownLatch(3)

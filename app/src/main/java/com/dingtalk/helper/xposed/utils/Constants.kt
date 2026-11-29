@@ -49,21 +49,21 @@ object Constants {
 
     val LBSWUA_CLASS_PATTERNS = listOf(
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("report", Any::class.java, Any::class.java),
                 MethodSignature("reportLbsData", Any::class.java)
             )
         ),
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("uploadLbsData", Any::class.java),
                 MethodSignature("upload", Any::class.java)
             )
         ),
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("generateData", Any::class.java)
             )
@@ -72,14 +72,14 @@ object Constants {
 
     val DDSEC_CLASS_PATTERNS = listOf(
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("generateDdsecData", Any::class.java),
                 MethodSignature("getDdsecData", Any::class.java)
             )
         ),
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("collectSecurityData", Any::class.java),
                 MethodSignature("getSecurityInfo", Any::class.java)
@@ -89,14 +89,14 @@ object Constants {
 
     val RISK_CONTROL_CLASS_PATTERNS = listOf(
         ClassPattern(
-            packageNamePattern = "com.alibaba.*riskcontrol*",
+            packageNamePattern = "com.alibaba.dingtalk.safeguard*",
             methodSignatures = listOf(
                 MethodSignature("checkRisk", Any::class.java),
                 MethodSignature("isDeviceRisk", Any::class.java)
             )
         ),
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("detectRisk", Any::class.java),
                 MethodSignature("isRisk", Any::class.java)
@@ -106,21 +106,21 @@ object Constants {
 
     val COLLECTOR_CLASS_PATTERNS = listOf(
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("collect", Any::class.java),
                 MethodSignature("collectData", Any::class.java)
             )
         ),
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("report", Any::class.java),
                 MethodSignature("upload", Any::class.java)
             )
         ),
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("generateParams", Any::class.java),
                 MethodSignature("generateData", Any::class.java)
@@ -130,14 +130,14 @@ object Constants {
 
     val DEVICE_ID_CLASS_PATTERNS = listOf(
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("getDeviceId"),
                 MethodSignature("getIMEI")
             )
         ),
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("getAndroidId"),
                 MethodSignature("getSerialNumber")
@@ -147,21 +147,21 @@ object Constants {
 
     val ENVIRONMENT_CLASS_PATTERNS = listOf(
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("isRoot"),
                 MethodSignature("checkRoot")
             )
         ),
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("isXposed"),
                 MethodSignature("detectXposed")
             )
         ),
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("collectEnvironment", Any::class.java),
                 MethodSignature("collectEnvInfo", Any::class.java)
@@ -171,14 +171,14 @@ object Constants {
 
     val LOCATION_CLASS_PATTERNS = listOf(
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("collectLocation", Any::class.java),
                 MethodSignature("getLocation", Any::class.java)
             )
         ),
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("requestLocation", Any::class.java),
                 MethodSignature("getGpsLocation", Any::class.java)
@@ -188,21 +188,21 @@ object Constants {
 
     val ENCRYPT_CLASS_PATTERNS = listOf(
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("encrypt", Any::class.java),
                 MethodSignature("sign", Any::class.java)
             )
         ),
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("getParamSig", Any::class.java),
                 MethodSignature("generateSign", Any::class.java)
             )
         ),
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("hash", Any::class.java)
             )
@@ -211,14 +211,14 @@ object Constants {
 
     val SIGNATURE_CLASS_PATTERNS = listOf(
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("verify", Any::class.java),
                 MethodSignature("verifySign", Any::class.java)
             )
         ),
         ClassPattern(
-            packageNamePattern = "com.alibaba.*security*",
+            packageNamePattern = "com.alibaba.wireless.security.open*",
             methodSignatures = listOf(
                 MethodSignature("checkIntegrity", Any::class.java),
                 MethodSignature("validate", Any::class.java)

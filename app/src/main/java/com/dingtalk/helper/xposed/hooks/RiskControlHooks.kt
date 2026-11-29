@@ -96,7 +96,9 @@ class RiskControlHooks : HookEntry.HookHandler {
             "设备信息采集" to { hookDeviceInfoCollectors(lpparam) },
             "安全类" to { hookSecurityClasses(lpparam) },
             "加密函数" to { hookEncryptFunctions(lpparam) },
-            "签名校验" to { hookSignatureVerification(lpparam) }
+            "签名校验" to { hookSignatureVerification(lpparam) },
+            // 2026-11-29 新增：直击实测存在的安全 SDK 组件接口
+            "安全SDK组件" to { hookSecuritySdkComponents(lpparam) }
         )
         var ok = 0
         var bad = 0
@@ -501,6 +503,128 @@ class RiskControlHooks : HookEntry.HookHandler {
 
     private fun hookContextGetMethods(classLoader: ClassLoader) {
         // No-op: removed useless getSystemService hook
+    }
+
+    // ==================== 阿里安全 SDK 组件层（2026-11-29 实测重写） ====================
+    //
+    // 为什么重写：原实现指向 com.alibaba.security.lbswua / ddsec / securitybody.* 实现类，
+    // 这些在钉钉 9.0.1.3 里**已不存在**（dex 全文扫描：ddsec 0 次、lbswua 0 次、
+    // securitybody 只剩 2 个接口）。所以那 5 个分段每次都抛 NoClassDefFoundError 空跑。
+    //
+    // 实测仍在的是 com.alibaba.wireless.security.open.* 的组件**接口**（283 个类）：
+    //   IDataCollectionComponent      getNick/setNick
+    //   ILBSRiskComponent             clearLocationData/getLocationData(int)/
+    //                                 initLBSManager(HashMap)/putLocationData(Location)
+    //   IMalDetect                    registerCallBack/unregisterCallBack
+    //   ISensorComponent              init(HashMap)/process(int)->HashMap
+    //   IUnifiedSecurityComponent     getSecurityFactors(HashMap)/init(HashMap)
+    //   ISecurityBodyComponent        enterRiskScene/getSecurityBodyDataEx×2/leaveRiskScene
+    //   IUMIDComponent                getSecurityToken×2/initUMID×3/initUMIDSync/setEnvironment
+    //   ISecureSignatureComponent     （签名，见 hookSignatureVerification）
+    //
+    // 接口本身不能 hook（没有方法体），但 Xposed 的 findAndHookMethod 对接口方法
+    // 会作用到所有实现类的该签名上；且这些组件在 9.0.1.3 里由插件框架动态代理，
+    // 直接 hook 接口方法即可拦到调用。
+
+    private fun hookSecuritySdkComponents(lpparam: XC_LoadPackage.LoadPackageParam) {
+        // 2026-11-29 实测三次迭代后的结论：
+        //   1) 接口方法不能直接 hook —— Xposed 抛 "Cannot hook abstract methods"
+        //   2) 实现类不在 dex 里 —— 由 native 插件（libsgmainso）运行时动态生成，
+        //      类名不可预知，枚举已加载类会因 32 位进程内存不足把 frida 撑爆
+        //   3) 但 SecurityGuardManager 的 getter 是**具体方法**，在 dex 里、可 hook
+        //
+        // 所以最终方案：hook getter，把返回的组件对象换成动态代理，
+        // 代理里对关键方法返回假值。这样不依赖实现类的名字。
+        val cl = lpparam.classLoader
+        try {
+            val sgmCls = XposedHelpers.findClass(
+                "com.alibaba.wireless.security.open.SecurityGuardManager", cl
+            )
+            var n = 0
+            for ((getter, ifaceName) in listOf(
+                "getSecurityBodyComp" to "com.alibaba.wireless.security.open.securitybody.ISecurityBodyComponent",
+                "getUMIDComp" to "com.alibaba.wireless.security.open.umid.IUMIDComponent",
+                "getMalDetectionComp" to "com.alibaba.wireless.security.open.maldetection.IMalDetect",
+                "getDataCollectionComp" to "com.alibaba.wireless.security.open.datacollection.IDataCollectionComponent",
+                // 2026-11-29：这一条最关键 —— 阿里安全 SDK 自带模拟器检测组件。
+                // 实测 SecurityGuardManager 的 18 个 getter 里没有 getLBSRiskComp，
+                // 但有 getSimulatorDetectComp；LBS 数据走 securityBody 那条路。
+                "getSimulatorDetectComp" to "com.alibaba.wireless.security.open.simulatordetect.ISimulatorDetectComponent"
+            )) {
+                try {
+                    XposedHelpers.findAndHookMethod(
+                        sgmCls, getter,
+                        object : XC_MethodHook() {
+                            override fun afterHookedMethod(param: MethodHookParam) {
+                                val orig = param.result ?: return
+                                try {
+                                    val iface = XposedHelpers.findClass(ifaceName, cl)
+                                    val proxy = java.lang.reflect.Proxy.newProxyInstance(
+                                        iface.classLoader, arrayOf(iface),
+                                        SecurityComponentProxy(orig)
+                                    )
+                                    param.result = proxy
+                                } catch (_: Throwable) {}
+                            }
+                        }
+                    )
+                    n++
+                    HookUtils.log("$TAG: 组件 getter Hook 成功 SecurityGuardManager.$getter")
+                } catch (e: Throwable) {
+                    HookUtils.log("$TAG: 组件 getter 跳过 $getter: ${e.javaClass.simpleName}")
+                }
+            }
+            HookUtils.log("$TAG: 安全 SDK 组件层 Hook 完成（成功 $n 个 getter）")
+        } catch (e: Throwable) {
+            HookUtils.log("$TAG: 安全 SDK 组件层不可用: ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
+    /**
+     * 安全组件的动态代理：拦关键方法返回假值，其余原样转发给真实对象。
+     *
+     * 覆盖的方法（按 2026-11-29 运行时 dump 的真实签名）：
+     *   ISecurityBodyComponent.getSecurityBodyDataEx(...)  -> 篡改后的空数据
+     *   ISecurityBodyComponent.enterRiskScene(int,HashMap) -> true（不进风险场景）
+     *   ILBSRiskComponent.getLocationData(int)             -> ""
+     *   ILBSRiskComponent.putLocationData(Location)        -> true（丢弃真实位置）
+     *   IUMIDComponent.getSecurityToken(...)               -> 保持真实（设备指纹另由 EmulatorHooks 处理）
+     */
+    private inner class SecurityComponentProxy(private val target: Any) : java.lang.reflect.InvocationHandler {
+        override fun invoke(proxy: Any?, method: java.lang.reflect.Method, args: Array<out Any?>?): Any? {
+            return try {
+                when {
+                    method.name == "getSecurityBodyDataEx" -> {
+                        HookUtils.log("$TAG: 拦截 getSecurityBodyDataEx -> 篡改数据")
+                        tamperSecurityData((method.invoke(target, *(args ?: emptyArray())) as? String) ?: "")
+                    }
+                    method.name == "enterRiskScene" -> {
+                        HookUtils.log("$TAG: 拦截 enterRiskScene -> true")
+                        true
+                    }
+                    method.name == "leaveRiskScene" -> true
+                    method.name == "getLocationData" -> {
+                        HookUtils.log("$TAG: 拦截 ILBSRisk.getLocationData -> \"\"")
+                        ""
+                    }
+                    method.name == "putLocationData" -> {
+                        HookUtils.log("$TAG: 拦截 ILBSRisk.putLocationData -> 丢弃")
+                        true
+                    }
+                    method.name == "clearLocationData" -> true
+                    // 2026-11-29：阿里安全 SDK 自带的模拟器检测（最直接的检测点）
+                    method.name == "isSimulator" -> {
+                        HookUtils.log("$TAG: 拦截 ISimulatorDetect.isSimulator -> false")
+                        false
+                    }
+                    else -> method.invoke(target, *(args ?: emptyArray()))
+                }
+            } catch (e: java.lang.reflect.InvocationTargetException) {
+                throw e.targetException
+            } catch (_: Throwable) {
+                null
+            }
+        }
     }
 
     // ==================== 风控类拦截（加密前数据篡改） ====================
