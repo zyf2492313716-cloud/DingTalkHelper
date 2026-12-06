@@ -174,37 +174,6 @@ export KEY_PASSWORD=***
 2. 在模块中配置基站信息
 3. 启用基站伪造
 
-## 注意事项
-
-### 风险提示
-
-1. **技术风险**
-   - 钉钉可能更新检测机制
-   - WiFi/基站/GPS 不一致可能被标记
-   - 虚拟定位软件可能泄露隐私
-
-2. **职业风险**
-   - 虚拟定位打卡可能被视为考勤欺诈
-   - 严重者可能被解除劳动合同
-
-3. **法律风险**
-   - 制作/销售虚拟定位工具可能触犯法律
-   - 《刑法》第 285 条、第 286 条
-
-### 使用建议
-
-1. **保守使用**
-   - 不要频繁使用
-   - 不要在重要场合使用
-
-2. **保持一致性**
-   - GPS、WiFi、基站信息保持一致
-   - 避免"矛盾打卡"
-
-3. **及时更新**
-   - 关注钉钉更新
-   - 及时更新模块
-
 ## 开发说明
 
 ### 项目结构
@@ -274,10 +243,6 @@ class NewFeatureHooks : HookEntry.HookHandler {
 - [FuckLocation](https://github.com/Mikotwa/FuckLocation)
 - [XposedFakeLocation](https://github.com/noobexon1/XposedFakeLocation)
 - [Portal](https://github.com/ella8192/Portal)
-
-## 免责声明
-
-本项目仅供学习和研究使用，不承担任何因使用本项目产生的法律责任。
 
 ## 许可证
 
